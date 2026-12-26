@@ -204,6 +204,85 @@ static void eq_knob(void)
     start(20000); CHECK(eq_shown() == MUSTANG_NONE);
 }
 
+static void amp_time(const char *node, const char *name, float value)
+{
+    uint8_t b[32], n = 0, k = (uint8_t)strlen(node), l = (uint8_t)strlen(name);
+    b[n++] = 0x0a; b[n++] = k; memcpy(b + n, node, k); n = (uint8_t)(n + k);
+    b[n++] = 0x12; b[n++] = l; memcpy(b + n, name, l); n = (uint8_t)(n + l);
+    b[n++] = 0x1d; memcpy(b + n, &value, 4); n = (uint8_t)(n + 4);
+    amp_reply(9, b, n, 117, 0);
+}
+static uint16_t delay_shown(void) { mustang_view_t v; mustang_view(&s, &v); return v.delay_ms; }
+static int asked, delays;
+static float sent_time;
+static void run(uint32_t ms)
+{
+    uint32_t end = now + ms;
+    for (; now != end; now += 2) {
+        uint8_t n = mustang_next(&s, now, out);
+        if (!n) continue;
+        CHECK(n <= MUSTANG_PACKET_MAX && out[2] == n - 3);
+        if (s.sending == MUSTANG_SEND_DELAY_READ) asked++;
+        if (s.sending == MUSTANG_SEND_DELAY) { delays++; memcpy(&sent_time, out + n - 4, 4); }
+        mustang_sent(&s, now);
+    }
+}
+static void tap_after(uint32_t ms) { run(ms); mustang_tap(&s, now); }
+static void tempo(void)
+{
+    int i;
+    for (i = 30; i <= 2000; ++i) { /* the amp takes 30 to 1500 ms */
+        float a = (float)i / 1000.0f; uint32_t b; int r;
+        memcpy(&b, &a, 4); r = mustang_scaled(b, 250) * 4;
+        if (mustang_float(i, 1000) != b || r < i - 2 || r > i + 2) break;
+    }
+    CHECK(i == 2001);
+
+    start(4000); s.names = names; amp_slot(4); run(600);
+    mustang_tap(&s, now); run(400); CHECK(!asked && !delays); /* closed */
+    mustang_tap_open(&s, 1); run(200); CHECK(asked == 3);
+    amp_time("mod", "time", 0.9f); CHECK(s.tap_time == MUSTANG_NONE);
+    amp_time("delay", "dlytime", 0.4f); CHECK(delay_shown() == 400);
+    run(2000); CHECK(!s.tap_none && !delays);
+
+    /* 120 BPM, a little uneven, tapped on a 10 ms clock. */
+    mustang_tap(&s, now); run(20); CHECK(!delays && delay_shown() == 400);
+    tap_after(490); run(40); CHECK(delays == 1 && delay_shown() == 510 && sent_time == 0.51f);
+    tap_after(450); tap_after(510); tap_after(490); run(40);
+    CHECK(delays == 4 && delay_shown() >= 495 && delay_shown() <= 505);
+    amp_time("delay", "dlytime", 0.7f); CHECK(delay_shown() != 700); /* late answer */
+    mustang_tap(&s, now); CHECK(s.tap_lit == 0); /* bounce */
+    /* A new tempo takes over at once. */
+    tap_after(260); run(40); CHECK(delay_shown() == 300 && delays == 5);
+    /* After a pause nothing changes until the second tap. */
+    tap_after(3000); run(40); CHECK(delays == 5 && delay_shown() == 300);
+    tap_after(1860); run(40); CHECK(delays == 6 && delay_shown() == 1500); /* longest */
+    run(2500); amp_time("delay", "dlytime", 0.25f); CHECK(delay_shown() == 252 || delay_shown() == 248); /* its own TAP button */
+
+    /* Exact bytes: delay, dlytime, 0.5 s. */
+    mustang_tap(&s, now); run(500); mustang_tap(&s, now);
+    for (i = 0; i < 100; ++i, now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_DELAY) break;
+        mustang_sent(&s, now);
+    }
+    CHECK(is_hex(29, "35001a0a18a201150a0564656c61791207646c7974696d651d0000003f"));
+    mustang_failed(&s, now); delays = 0; run(100); CHECK(delays == 1 && sent_time == 0.5f); /* radio busy */
+
+    /* Another preset: nothing carries over, and tapping before the answer still counts. */
+    asked = delays = 0;
+    mustang_tap(&s, now); amp_slot(7); CHECK(delay_shown() == 0); run(10);
+    mustang_tap(&s, now); tap_after(400); run(200); CHECK(asked == 3 && !delays && delay_shown() == 400);
+    amp_time("delay", "delaytime", 0.8f); run(100); CHECK(delays == 1 && sent_time == 0.4f && delay_shown() == 400);
+    /* A preset without a delay says so, and is asked again only by tapping. */
+    asked = 0; amp_slot(8); run(3000); CHECK(asked == 3 && s.tap_none);
+    mustang_tap(&s, now); CHECK(!s.tap_none); run(2500); CHECK(asked == 6 && s.tap_none && delays == 1);
+    /* Closed: a preset change asks nothing. */
+    mustang_tap_open(&s, 0); asked = 0; amp_slot(9); run(1000); CHECK(!asked);
+    /* No taps while another preset loads. */
+    mustang_tap_open(&s, 1); run(100); amp_time("delay", "time", 0.5f); mustang_step(&s, 1);
+    delays = 0; mustang_tap(&s, now); mustang_tap(&s, now + 400); run(100); CHECK(!delays && !s.tap_used);
+}
+
 static void screen_state(void)
 {
     static uint8_t list[4096], junk[3000];
@@ -372,6 +451,7 @@ int main(void)
     screen_state();
     dials();
     eq_knob();
+    tempo();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

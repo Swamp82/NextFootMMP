@@ -120,6 +120,29 @@ static void mv_dial(const mustang_view_t *v, char line[2][9])
     if (i == 1) memcpy(line[1] + n, n <= 5 ? " dB" : "dB", n <= 5 ? 3 : 2);
 }
 
+/* "120 BPM" over "500 ms". */
+static uint8_t mv_count(char *to, uint16_t value)
+{
+    char digits[5];
+    uint8_t n = 0, i;
+    do digits[n++] = (char)('0' + value % 10); while ((value /= 10) && n < 5);
+    for (i = 0; i < n; ++i) to[i] = digits[n - 1 - i];
+    return n;
+}
+
+static void mv_tempo(const mustang_view_t *v, char line[2][9])
+{
+    uint8_t n;
+    if (v->tap_none) { mv_split("NO DELAY HERE", line); return; }
+    if (v->delay_ms < 30) { mv_split("TAP TEMPO", line); return; }
+    memset(line, ' ', 18);
+    n = mv_count(line[0], (uint16_t)((60000u + v->delay_ms / 2) / v->delay_ms));
+    memcpy(line[0] + n, " BPM", 4);
+    n = mv_count(line[1], v->delay_ms);
+    memcpy(line[1] + n, " ms", 3);
+    line[0][8] = line[1][8] = 0;
+}
+
 static void mv_name(const mustang_view_t *v)
 {
     char line[2][9];
@@ -128,6 +151,7 @@ static void mv_name(const mustang_view_t *v)
     else if (v->link == MUSTANG_LINK_SEARCH) mv_split("LOOKING FOR AMP", line);
     else if (v->preset >= MUSTANG_PRESETS) mv_split("READING AMP", line);
     else if (v->dial) mv_dial(v, line);
+    else if (v->layout == 2) mv_tempo(v, line);
     else mv_split(v->name[0] ? v->name : "PRESET", line);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 8, line[0], 8, 4, ink, MV_BLACK);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
@@ -142,6 +166,14 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
     const char *state;
     char number[4];
 
+    if (v->layout == 2) {
+        uint8_t lit = i == v->tap_lit;
+        fill = lit ? colors[2] : MV_BLACK; ink = lit ? MV_BLACK : v->tap_none ? MV_DARK : MV_WHITE;
+        MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
+        if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, colors[2]);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 21, "TAP", 2, ink, fill);
+        return;
+    }
     if (v->layout) {
         fill = MV_BLACK; ink = MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
@@ -171,6 +203,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t all = !d->valid, i;
     uint8_t link = all || d->v.link != v->link;
     uint8_t was = d->v.preset, is = v->preset;
+    uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && d->v.tap_none != v->tap_none);
 
     if (all) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
@@ -185,7 +218,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
-    if (link || was != is || d->v.pending != v->pending || d->v.dial != v->dial ||
+    if (link || was != is || tap || (v->layout == 2 && d->v.delay_ms != v->delay_ms) || d->v.pending != v->pending || d->v.dial != v->dial ||
         (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq ||
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
@@ -200,8 +233,9 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     } else {
         for (i = 0; i < 4; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
-            if (link || d->v.layout != v->layout ||
-                (v->layout ? (i == 2 && d->v.previous != v->previous)
+            if (link || tap || d->v.layout != v->layout ||
+                (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
+                 v->layout ? (i == 2 && d->v.previous != v->previous)
                            : (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit)))
                 mv_tile(v, i);
         }

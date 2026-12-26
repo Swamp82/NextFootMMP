@@ -723,6 +723,22 @@ void trans_mustang_step(int delta)
     local_irq_enable();
 }
 
+void trans_mustang_tap_open(u8 open)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_tap_open(&trans_mustang, open);
+    local_irq_enable();
+}
+
+void trans_mustang_tap(void)
+{
+    u32 now = sys_timer_get_ms();
+
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_tap(&trans_mustang, now);
+    local_irq_enable();
+}
+
 void trans_mustang_dial(u8 dial, int clicks)
 {
     local_irq_disable();

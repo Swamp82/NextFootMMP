@@ -20,6 +20,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | --- | --- | --- |
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
+| Hold switch 3 | tap tempo | tap tempo |
 | Knob 1 | browse presets | browse presets |
 | Knobs 2, 3 | gain, volume | gain, volume |
 | Knob 4 | EQ setting 1-9 | EQ setting 1-9 |
@@ -33,6 +34,8 @@ Gain and volume changes are live only. Volume rises at most 1 dB at a time and s
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+In tap tempo every switch sets the delay time, from the average of the last four gaps. It closes
+five seconds after the last tap, or with EDIT.
 Nothing is saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
 
 On the normal screens, and with the amp connected, MIDI on any channel also controls it:

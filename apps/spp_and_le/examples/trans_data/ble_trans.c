@@ -3090,6 +3090,9 @@ static u8 md400_mustang_leds;
 static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
+static u8 md400_mustang_tapping;  /* every switch taps the tempo */
+static u32 md400_mustang_tap_ms;
+#define MD400_MUSTANG_TAP_SHOW_MS  5000
 static void md400_mustang_gesture(u8 event, u8 control);
 static u8 md400_daw_waiting;
 static u8 md400_daw_requested;    /* host asked for DAW mode */
@@ -7510,6 +7513,7 @@ static void md400_mustang_enter(void)
     md400_mustang_layout = 0;
     md400_mustang_leds = 0;
     md400_mustang_knob = 0;
+    md400_mustang_tapping = 0;
     md400_daw_reset_gestures();
     for (i = 0; i < MD400_ENCODER_COUNT; i++) {
         md400_daw_enc_prev[i] = (u8)md400_ms32_get_encoder_value(i + 1);
@@ -7520,6 +7524,13 @@ static void md400_mustang_enter(void)
     md400_mustang_link_refresh();
 }
 
+static void md400_mustang_tap_set(u8 on)
+{
+    md400_mustang_tapping = on;
+    md400_mustang_tap_ms = sys_timer_get_ms();
+    trans_mustang_tap_open(on);
+}
+
 static void md400_mustang_leave(void)
 {
     if (!md400_mustang_active) {
@@ -7527,6 +7538,7 @@ static void md400_mustang_leave(void)
     }
     trans_mustang_names(NULL); /* before the display reuses the buffer */
     md400_mustang_active = 0;
+    md400_mustang_tap_set(0);
     md400_daw_reset_gestures();
     md400_display_mustang_set_active(0);
     md400_sync_ms32_encoder_runtime_values();
@@ -7536,6 +7548,20 @@ static void md400_mustang_leave(void)
 
 static void md400_mustang_gesture(u8 event, u8 control)
 {
+    if (md400_mustang_tapping) { /* on the way down, for steady timing */
+        if (event == MD400_EVENT_ENCODER_PRESS) {
+            md400_mustang_knob = 0;
+            md400_mustang_tap_ms = sys_timer_get_ms();
+            trans_mustang_tap();
+        }
+        return;
+    }
+    if ((event == MD400_EVENT_ENCODER_LONG) && (control == 3)) {
+        if (trans_mustang_is_ready()) {
+            md400_mustang_tap_set(1);
+        }
+        return;
+    }
     if (event == MD400_EVENT_COMBO_SHORT) {
         if (control == 0x03) {
             trans_mustang_step(-1);
@@ -7597,6 +7623,8 @@ static u8 md400_mustang_edit_key(u8 event)
         } else if (event == MD400_EVENT_EDIT_SHORT) {
             if (!md400_bt_user_enable_load()) {
                 md400_bt_set_user_enable(1);
+            } else if (md400_mustang_tapping) {
+                md400_mustang_tap_set(0);
             } else {
                 md400_mustang_layout ^= 1;
             }
@@ -7620,7 +7648,11 @@ void md400_mustang_view_get(mustang_view_t *view)
     u8 leds;
 
     trans_mustang_view(view);
-    view->layout = md400_mustang_layout;
+    if (md400_mustang_tapping && ((view->link != MUSTANG_LINK_READY) ||
+        ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
+        md400_mustang_tap_set(0);
+    }
+    view->layout = md400_mustang_tapping ? 2 : md400_mustang_layout;
     if (md400_mustang_knob &&
         ((u32)(sys_timer_get_ms() - md400_mustang_knob_ms) >= MD400_MUSTANG_KNOB_SHOW_MS)) {
         md400_mustang_knob = 0;
@@ -7629,7 +7661,7 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (!md400_bt_user_enable_load()) {
         view->link = MUSTANG_LINK_BT_OFF;
     }
-    leds = ((view->link == MUSTANG_LINK_READY) && !md400_mustang_layout) ?
+    leds = ((view->link == MUSTANG_LINK_READY) && !view->layout) ?
            (view->on & view->known) : 0;
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;
