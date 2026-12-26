@@ -7506,6 +7506,7 @@ static void md400_daw_timer_tick(void *priv)
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
  * Knobs 2, 3: gain and volume of the current sound, not saved.
  * Knob 4: the amp's own EQ setting, for every preset.
+ * Hold switch 1 (A): the amp's tuner, with the sound off; any switch goes back.
  * Hold switch 2 (B): choose which favorite to store the current preset in.
  * Hold switch 3 (C): tap tempo.
  * Hold switch 4 (D): knobs become bass, middle, treble and reverb level; again to go back.
@@ -7558,6 +7559,7 @@ static void md400_mustang_leave(void)
     if (!md400_mustang_active) {
         return;
     }
+    trans_mustang_quiet(0);
     trans_mustang_names(NULL); /* before the display reuses the buffer */
     md400_mustang_active = 0;
     md400_mustang_tap_set(0);
@@ -7629,6 +7631,20 @@ static void md400_mustang_gesture(u8 event, u8 control)
             md400_mustang_tap_ms = sys_timer_get_ms();
             trans_mustang_tap();
         }
+        return;
+    }
+    if (trans_mustang_is_quiet()) {
+        if ((event == MD400_EVENT_ENCODER_SHORT) || (event == MD400_EVENT_ENCODER_LONG) ||
+            (event == MD400_EVENT_COMBO_SHORT)) {
+            trans_mustang_quiet(0);
+        }
+        return;
+    }
+    if ((event == MD400_EVENT_ENCODER_LONG) && (control == 1)) {
+        md400_mustang_storing = 0;
+        md400_mustang_tone = 0;
+        md400_mustang_knob = 0;
+        trans_mustang_quiet(1);
         return;
     }
     if ((event == MD400_EVENT_ENCODER_LONG) && (control == 2)) {
@@ -7710,6 +7726,9 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_ms32_set_encoder_value(encoder, 64);
         md400_daw_enc_prev[index] = 64;
     }
+    if (trans_mustang_is_quiet()) {
+        return;
+    }
     md400_mustang_store_ms = sys_timer_get_ms();
     if (md400_mustang_tone && !md400_mustang_tapping) {
         md400_mustang_knob = 0;
@@ -7731,6 +7750,8 @@ static u8 md400_mustang_edit_key(u8 event)
         if (event == MD400_EVENT_EDIT_SHORT) {
             if (!md400_bt_user_enable_load()) {
                 md400_bt_set_user_enable(1);
+            } else if (trans_mustang_is_quiet()) {
+                trans_mustang_quiet(0);
             } else if (md400_mustang_tapping) {
                 md400_mustang_tap_set(0);
             } else if (md400_mustang_storing) {
@@ -7768,7 +7789,7 @@ void md400_mustang_view_get(mustang_view_t *view)
         ((u32)(sys_timer_get_ms() - md400_mustang_store_ms) >= MD400_MUSTANG_STORE_SHOW_MS))) {
         md400_mustang_store_close();
     }
-    view->layout = md400_mustang_tapping ? 2 : md400_mustang_storing ? 5 : md400_mustang_tone ? 3 :
+    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : md400_mustang_storing ? 5 : md400_mustang_tone ? 3 :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_favorites, sizeof(view->favorites));
     if (md400_mustang_note &&

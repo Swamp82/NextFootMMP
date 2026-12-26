@@ -54,11 +54,11 @@ static void amp_reply(uint8_t kind, const uint8_t *body, uint32_t length, uint8_
     static uint8_t m[8192];
     uint8_t f[260];
     uint32_t n = 0, inner = length, outer, at;
-    outer = 2 + 1 + (length > 127 ? 2 : 1) + length;
+    outer = 2 + (kind > 15 ? 2 : 1) + (length > 127 ? 2 : 1) + length;
     m[n++] = 0x12;
     if (outer > 127) { m[n++] = (uint8_t)(outer | 0x80); m[n++] = (uint8_t)(outer >> 7); } else m[n++] = (uint8_t)outer;
     m[n++] = 0x08; m[n++] = 2;
-    m[n++] = (uint8_t)(kind << 3 | 2);
+    if (kind > 15) { m[n++] = (uint8_t)(kind << 3 | 0x82); m[n++] = (uint8_t)(kind >> 4); } else m[n++] = (uint8_t)(kind << 3 | 2);
     if (inner > 127) { m[n++] = (uint8_t)(inner | 0x80); m[n++] = (uint8_t)(inner >> 7); } else m[n++] = (uint8_t)inner;
     memcpy(m + n, body, length); n += length;
     for (at = 0; at < n; at += part) {
@@ -198,6 +198,72 @@ static void favorites(void)
     pump(600); amp_dial(0, 0.5f, 1); mustang_dial(&s, 0, 5); pump(100);
     mustang_select(&s, 77); CHECK(pump(100) == 9); amp_slot(77);
     mustang_view(&s, &v); CHECK(v.preset == 77 && !v.pending && v.previous == 4 && !v.dial_known);
+}
+
+static void amp_tuner(uint8_t on)
+{
+    uint8_t b[] = {0x08, 1, 0x10, 1};
+    amp_reply(21, b, on ? 4 : 2, 117, 0);
+}
+/* Tuner with the sound off. Only the exact tuner messages may ever go out: the
+ * numbers next to them start a restore or a factory reset. */
+static void quiet(void)
+{
+    mustang_view_t v;
+    int i;
+    start(8000); s.names = names; amp_slot(4); pump(600); amp_dial(1, -20.0f, 1);
+    mustang_quiet(&s, 1);
+    CHECK(is_hex(pump(100), "3500041a020806"));
+    CHECK(is_hex(pump(100), "3500170a15a201120a03616d701206766f6c756d651d000020c2")); /* -40 dB */
+    mustang_view(&s, &v); CHECK(v.quiet && v.muted && !v.tuner_on);
+    amp_tuner(1); mustang_view(&s, &v); CHECK(v.tuner_on);
+    mustang_dial(&s, 1, 2); CHECK(!s.dial_pending); /* knobs can't undo it by accident */
+    pump(1000); amp_dial(1, -40.0f, 1); mustang_view(&s, &v); CHECK(v.muted && v.dials[1] == -400);
+    mustang_quiet(&s, 0);
+    CHECK(is_hex(pump(100), "3500041a020807"));
+    CHECK(is_hex(pump(100), "3500170a15a201120a03616d701206766f6c756d651d0000a0c1")); /* back to -20 dB */
+    amp_tuner(0); mustang_view(&s, &v); CHECK(!v.quiet && !v.muted && !v.tuner_on && v.dials[1] == -200);
+
+    /* Tuner switched off on the amp itself: the sound comes back. */
+    pump(1000); amp_dial(1, -20.0f, 1); mustang_quiet(&s, 1); pump(100); pump(100); amp_tuner(1); amp_tuner(0);
+    mustang_view(&s, &v); CHECK(!v.quiet && v.dials[1] == -200);
+    CHECK(pump(100) == 26); CHECK(pump(300) == 0); /* volume only */
+
+    /* An amp that never confirms the tuner is still muted, and a late answer doesn't end it. */
+    pump(1000); amp_dial(1, -20.0f, 1); mustang_quiet(&s, 1); pump(100); pump(100); amp_tuner(0);
+    mustang_view(&s, &v); CHECK(v.quiet && v.muted);
+    /* Another preset chosen on the amp is muted too, and gets its own volume back. */
+    amp_slot(5); mustang_view(&s, &v); CHECK(v.quiet && !v.muted); pump(300);
+    amp_dial(1, -12.0f, 1); mustang_view(&s, &v); CHECK(v.muted && v.dials[1] == -400); CHECK(pump(100) == 26);
+    mustang_quiet(&s, 0); mustang_view(&s, &v); CHECK(v.dials[1] == -120); pump(100); pump(100);
+
+    /* Volume not known yet: muted as soon as it is. */
+    amp_slot(6); mustang_quiet(&s, 1); mustang_view(&s, &v); CHECK(v.quiet && !v.muted);
+    CHECK(pump(100) == 7); amp_dial(1, -15.0f, 1); mustang_view(&s, &v); CHECK(v.muted);
+    CHECK(pump(100) == 26);
+
+    /* Link lost while muted: the volume is put back after reconnecting, the tuner stopped. */
+    mustang_reset(&s, 8900); now = 9000; mustang_reset(&s, now); s.names = names;
+    for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
+    mustang_view(&s, &v); CHECK(!v.quiet); CHECK(is_hex(pump(100), "3500041a020807"));
+    amp_slot(6); pump(300); amp_dial(1, -40.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -150);
+    CHECK(pump(100) == 26); pump(1000); amp_dial(1, -40.0f, 1); CHECK(!s.dial_pending); /* once */
+
+    /* From power-on nothing is resumed, even on preset 1 at the lowest volume. */
+    memset(&s, 0, sizeof(s)); start(9000); amp_slot(0); pump(300); amp_dial(1, -40.0f, 1);
+    CHECK(s.dials[1] == -400 && !s.dial_pending && !s.tuner_send);
+
+    /* Whatever is asked, no other modal message leaves after the greeting. */
+    for (i = 0; i < 3000; ++i, now += 2) {
+        uint8_t n;
+        if (i % 37 == 0) mustang_quiet(&s, (uint8_t)(i / 37 & 1));
+        if (i % 301 == 0) mustang_select(&s, (uint8_t)(i % 100));
+        if (i % 411 == 0) amp_slot((uint8_t)(i % 100));
+        n = mustang_next(&s, now, out);
+        if (!n) continue;
+        if (out[3] == 0x1a) CHECK(n == 7 && out[2] == 4 && out[4] == 2 && out[5] == 8 && (out[6] == 6 || out[6] == 7));
+        if (i % 5) mustang_sent(&s, now); else mustang_failed(&s, now);
+    }
 }
 
 static void amp_eq(uint8_t eq)
@@ -504,7 +570,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites();
+    dials(); tone(); favorites(); quiet();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

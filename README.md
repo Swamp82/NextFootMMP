@@ -22,6 +22,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | --- | --- | --- | --- |
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 | load favourite 1, 2, 3, 4 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset | previous / next preset |
+| Hold A (switch 1) | tuner and mute | tuner and mute | tuner and mute |
 | Hold B (switch 2) | edit favourites | edit favourites | edit favourites |
 | Hold C (switch 3) | tap tempo | tap tempo | tap tempo |
 | Hold D (switch 4) | tone knobs | tone knobs | tone knobs |
@@ -38,6 +39,8 @@ Knob changes other than the EQ are live only. Volume rises at most 1 dB at a tim
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+Tuner and mute turns the volume down to -40 dB and asks the amp to start its own tuner. The amp doesn't report
+the note, so read it on the amp. Any switch, or EDIT, brings the volume back.
 While editing favourites, choose a preset with knob 1, then press the switch to store it on. It closes 15 seconds
 after the last press or turn, or with EDIT or by holding B again.
 Favourites are preset numbers kept in the pedal, so they survive switching off. Nothing is written to the amp.

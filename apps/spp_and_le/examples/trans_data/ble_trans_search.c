@@ -753,6 +753,18 @@ void trans_mustang_select(u8 slot)
     local_irq_enable();
 }
 
+void trans_mustang_quiet(u8 on)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_quiet(&trans_mustang, on);
+    local_irq_enable();
+}
+
+u8 trans_mustang_is_quiet(void)
+{
+    return trans_mustang_ready && trans_mustang.quiet;
+}
+
 void trans_mustang_last(void)
 {
     local_irq_disable();

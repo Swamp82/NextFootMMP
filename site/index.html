@@ -94,6 +94,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <dt>Edit button</dt><dd>Goes from effects to presets, then favourites, then back to effects</dd>
 <dt>A and B together</dt><dd>Previous preset, in any layout</dd>
 <dt>C and D together</dt><dd>Next preset, in any layout</dd>
+<dt>Hold A for a second</dt><dd>Mutes the sound and turns on the amp's tuner. The note shows on the amp's screen, not on the pedal. Press any switch to go back to playing.</dd>
 <dt>Hold B for a second</dt><dd>Edit your favourites. Choose a preset with knob 1, then press the switch you want it on. Press the edit button when you're done.</dd>
 <dt>Hold C for a second</dt><dd>Tap tempo. Tap any switch in time and the delay follows. It closes 5 seconds after your last tap.</dd>
 <dt>Turn knob 1</dt><dd>Browse all 100 presets</dd>
@@ -159,6 +160,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 </main>
 <script>
 fetch("firmware/latest.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(v=>{
+  document.getElementById("app").href="firmware/"+v.updater;
   const p=document.getElementById("version");p.textContent=`Version ${v.version}, built ${v.date}. Updater SHA-256: `;
   const c=document.createElement("code");c.textContent=v.updaterSha256;p.append(c);
 }).catch(()=>{document.getElementById("version").textContent="Version details are unavailable right now."});
