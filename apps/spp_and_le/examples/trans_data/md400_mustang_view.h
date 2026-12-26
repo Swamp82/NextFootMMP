@@ -191,6 +191,44 @@ static void mv_tone(const mustang_view_t *v, uint8_t i)
     if (bar < full) MV_FILL(x + 8 + bar, MV_TILE_Y + 46, full - bar, 4, MV_DARK);
 }
 
+/* Bits that decide how a favorite's tile looks: 1 current, 2 just stored, 4 not saved. */
+static uint8_t mv_favorite_look(const mustang_view_t *v, uint8_t i)
+{
+    uint8_t look = v->favorites[i] < MUSTANG_PRESETS && v->favorites[i] == v->preset;
+    if (v->favorite_note == i + 1) look |= v->favorite_failed ? 6 : 2;
+    return look;
+}
+
+static void mv_favorite(const mustang_view_t *v, uint8_t i)
+{
+    uint16_t x = (uint16_t)(i * 80 + 3), ink, fill;
+    uint8_t slot = v->favorites[i], look = mv_favorite_look(v, i), k;
+    char number[4], name[MUSTANG_NAME_LEN + 1], line[2][9];
+    fill = look & 1 ? mv_colors[i] : MV_BLACK;
+    ink = look & 1 ? MV_BLACK : MV_WHITE;
+    MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
+    if (!(look & 1)) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, slot < MUSTANG_PRESETS ? mv_colors[i] : MV_DARK);
+    if (look & 2) {
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 21, look & 4 ? "ERROR" : "SAVED", 2, ink, fill);
+        return;
+    }
+    if (slot >= MUSTANG_PRESETS) {
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 14, "--", 2, MV_GRAY, fill);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 37, "HOLD TO SET", 1, MV_GRAY, fill);
+        return;
+    }
+    mv_digits(number, (uint8_t)(slot + 1));
+    mv_center(x, MV_TILE_W, MV_TILE_Y + 6, number, 3, ink, fill);
+    if (!v->names) return;
+    memcpy(name, v->names[slot], MUSTANG_NAME_LEN);
+    name[MUSTANG_NAME_LEN] = 0;
+    mv_split(name, line);
+    for (slot = 0; slot < 2; ++slot) {
+        for (k = 8; k && line[slot][k - 1] == ' '; --k) line[slot][k - 1] = 0;
+        if (k) mv_center(x, MV_TILE_W, (uint16_t)(MV_TILE_Y + 33 + slot * 10), line[slot], 1, ink, fill);
+    }
+}
+
 static void mv_tile(const mustang_view_t *v, uint8_t i)
 {
     static const char *const effects[4] = {"STOMP", "MOD", "DELAY", "REVERB"};
@@ -215,6 +253,7 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         mv_tone(v, i);
         return;
     }
+    if (v->layout == 4) { mv_favorite(v, i); return; }
     if (v->layout) {
         fill = MV_BLACK; ink = MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
@@ -312,6 +351,9 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
                 uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i);
                 if (d->v.dials[dial] != v->dials[dial] || d->v.reverb_db != v->reverb_db ||
                     (((d->v.dial_known ^ v->dial_known) | (d->v.dial_none ^ v->dial_none)) >> dial & 1)) mv_tone(v, i);
+            } else if (!link && v->layout == 4 && d->v.layout == 4) {
+                if (d->v.favorites[i] != v->favorites[i] || d->v.names_rev != v->names_rev ||
+                    mv_favorite_look(&d->v, i) != mv_favorite_look(v, i)) mv_tile(v, i);
             } else if (link || tap || d->v.layout != v->layout ||
                 (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
                  v->layout ? (i == 2 && d->v.previous != v->previous)

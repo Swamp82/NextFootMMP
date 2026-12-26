@@ -151,6 +151,7 @@ enum {
     MD400_PERSIST_MSG_NB_FRAME,
     MD400_PERSIST_MSG_NB_NOTIFY,
     MD400_PERSIST_MSG_BLE_PAIR,
+    MD400_PERSIST_MSG_MUSTANG_FAVORITE,
 };
 
 static volatile u8 md400_persist_in_task;
@@ -3085,7 +3086,7 @@ static void md400_ui_display_sync(void);
  */
 static u8 md400_daw_active;       /* display and controls taken over */
 static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
-static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets */
+static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets, 2 favorites */
 static u8 md400_mustang_leds;
 static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
@@ -3094,7 +3095,18 @@ static u8 md400_mustang_tone;     /* knobs 1-4 are bass, middle, treble, reverb 
 static u8 md400_mustang_tapping;  /* every switch taps the tempo */
 static u32 md400_mustang_tap_ms;
 #define MD400_MUSTANG_TAP_SHOW_MS  5000
+
+#define MD400_VM_MUSTANG_FAVORITES_ID 252 /* in the settings journal */
+#define MD400_MUSTANG_NOTE_SHOW_MS 1200
+static const u8 md400_mustang_favorites_magic[4] = {'M', 'F', 'A', 'V'};
+static u8 md400_mustang_favorites[MUSTANG_FAVORITES] = {
+    MUSTANG_NONE, MUSTANG_NONE, MUSTANG_NONE, MUSTANG_NONE};
+static u8 md400_mustang_note;     /* 1..4: that favorite was just stored */
+static u8 md400_mustang_note_failed;
+static u32 md400_mustang_note_ms;
 static void md400_mustang_gesture(u8 event, u8 control);
+static void md400_mustang_favorites_load(void);
+static void md400_mustang_favorites_save_now(u8 index);
 static u8 md400_daw_waiting;
 static u8 md400_daw_requested;    /* host asked for DAW mode */
 static u8 md400_daw_user_off;     /* user left with the edit key; stay off */
@@ -7491,7 +7503,8 @@ static void md400_daw_timer_tick(void *priv)
  * Knobs 2, 3: gain and volume of the current sound, not saved.
  * Knob 4: the amp's own EQ setting, for every preset.
  * Hold switch 4: knobs become bass, middle, treble and reverb level; again to go back.
- * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
+ * Favorites: a switch loads its preset; hold it to store the current one there.
+ * EDIT: next switch layout. EDIT twice: normal MIDI mode and settings. */
 u8 md400_mustang_mode(void)
 {
     return md400_mustang_active;
@@ -7549,6 +7562,52 @@ static void md400_mustang_leave(void)
     md400_mustang_link_refresh();
 }
 
+static void md400_mustang_favorites_load(void)
+{
+    u8 record[4 + MUSTANG_FAVORITES];
+    u8 i;
+
+    if ((syscfg_read(MD400_VM_MUSTANG_FAVORITES_ID, record, sizeof(record)) != (int)sizeof(record)) ||
+        memcmp(record, md400_mustang_favorites_magic, 4)) {
+        return;
+    }
+    for (i = 0; i < MUSTANG_FAVORITES; i++) {
+        md400_mustang_favorites[i] = (record[4 + i] < MUSTANG_PRESETS) ? record[4 + i] : MUSTANG_NONE;
+    }
+}
+
+/* On app_core only, like every other flash write. */
+static void md400_mustang_favorites_save_now(u8 index)
+{
+    u8 record[4 + MUSTANG_FAVORITES];
+    u8 check[sizeof(record)];
+
+    memcpy(record, md400_mustang_favorites_magic, 4);
+    memcpy(record + 4, md400_mustang_favorites, MUSTANG_FAVORITES);
+    md400_mustang_note_failed =
+        (syscfg_write(MD400_VM_MUSTANG_FAVORITES_ID, record, sizeof(record)) != (int)sizeof(record)) ||
+        (syscfg_read(MD400_VM_MUSTANG_FAVORITES_ID, check, sizeof(check)) != (int)sizeof(check)) ||
+        memcmp(record, check, sizeof(record));
+    md400_mustang_note_ms = sys_timer_get_ms();
+    md400_mustang_note = index + 1;
+}
+
+static void md400_mustang_favorite_set(u8 index)
+{
+    mustang_view_t view;
+
+    trans_mustang_view(&view);
+    if ((view.link != MUSTANG_LINK_READY) || view.pending || (view.preset >= MUSTANG_PRESETS)) {
+        return;
+    }
+    md400_mustang_favorites[index] = view.preset;
+    if (md400_persist_submit(MD400_PERSIST_MSG_MUSTANG_FAVORITE, index, 0)) {
+        md400_mustang_note_failed = 1;
+        md400_mustang_note_ms = sys_timer_get_ms();
+        md400_mustang_note = index + 1;
+    }
+}
+
 static void md400_mustang_gesture(u8 event, u8 control)
 {
     if (md400_mustang_tapping) { /* on the way down, for steady timing */
@@ -7557,6 +7616,11 @@ static void md400_mustang_gesture(u8 event, u8 control)
             md400_mustang_tap_ms = sys_timer_get_ms();
             trans_mustang_tap();
         }
+        return;
+    }
+    if ((event == MD400_EVENT_ENCODER_LONG) && (md400_mustang_layout == 2) &&
+        (control >= 1) && (control <= MUSTANG_FAVORITES)) {
+        md400_mustang_favorite_set(control - 1);
         return;
     }
     if ((event == MD400_EVENT_ENCODER_LONG) && (control == 3)) {
@@ -7585,6 +7649,9 @@ static void md400_mustang_gesture(u8 event, u8 control)
     }
     if (!md400_mustang_layout || md400_mustang_tone) {
         trans_mustang_toggle(control - 1);
+    } else if (md400_mustang_layout == 2) {
+        md400_mustang_knob = 0;
+        trans_mustang_select(md400_mustang_favorites[control - 1]); /* empty ones are ignored */
     } else if (control == 1) {
         trans_mustang_step(-1);
     } else if (control == 2) {
@@ -7641,7 +7708,7 @@ static u8 md400_mustang_edit_key(u8 event)
             } else if (md400_mustang_tone) {
                 md400_mustang_tone = 0;
             } else {
-                md400_mustang_layout ^= 1;
+                md400_mustang_layout = (md400_mustang_layout + 1) % 3;
             }
         }
         return 1;
@@ -7667,7 +7734,15 @@ void md400_mustang_view_get(mustang_view_t *view)
         ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
         md400_mustang_tap_set(0);
     }
-    view->layout = md400_mustang_tapping ? 2 : md400_mustang_tone ? 3 : md400_mustang_layout;
+    view->layout = md400_mustang_tapping ? 2 : md400_mustang_tone ? 3 :
+                   (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
+    memcpy(view->favorites, md400_mustang_favorites, sizeof(view->favorites));
+    if (md400_mustang_note &&
+        ((u32)(sys_timer_get_ms() - md400_mustang_note_ms) >= MD400_MUSTANG_NOTE_SHOW_MS)) {
+        md400_mustang_note = 0;
+    }
+    view->favorite_note = md400_mustang_note;
+    view->favorite_failed = md400_mustang_note_failed;
     if (md400_mustang_knob &&
         ((u32)(sys_timer_get_ms() - md400_mustang_knob_ms) >= MD400_MUSTANG_KNOB_SHOW_MS)) {
         md400_mustang_knob = 0;
@@ -7678,6 +7753,14 @@ void md400_mustang_view_get(mustang_view_t *view)
     }
     leds = ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) ?
            (view->on & view->known) : 0;
+    if ((view->link == MUSTANG_LINK_READY) && (view->layout == 4)) {
+        u8 i;
+        for (i = 0; i < MUSTANG_FAVORITES; i++) {
+            if ((view->favorites[i] < MUSTANG_PRESETS) && (view->favorites[i] == view->preset)) {
+                leds |= BIT(i);
+            }
+        }
+    }
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;
         md400_led_sync();
@@ -10554,6 +10637,7 @@ static void md400_control_init(void)
     }
 
     md400_store_load();
+    md400_mustang_favorites_load();
     md400_pedal_header_load();
     md400_pedal_mode_load();
     md400_pedal_cal_load();
@@ -12746,6 +12830,10 @@ static void md400_persist_app_callback(void *priv)
         switch (msg.message) {
         case MD400_PERSIST_MSG_BLE_PAIR:
             trans_conn_pair_vm_do(&trans_pair_info, 1);
+            break;
+
+        case MD400_PERSIST_MSG_MUSTANG_FAVORITE:
+            md400_mustang_favorites_save_now(msg.arg0);
             break;
 
         case MD400_PERSIST_MSG_NB_NOTIFY:

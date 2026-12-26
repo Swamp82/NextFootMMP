@@ -187,6 +187,19 @@ static void tone(void)
     amp_slot(6); amp_dial(5, 0.4f, 1); mustang_view(&s, &v); CHECK(!v.reverb_db && v.dials[5] == 40);
 }
 
+/* Favorites load by number; choosing the current preset again reloads it. */
+static void favorites(void)
+{
+    mustang_view_t v;
+    start(7000); s.names = names; amp_slot(4); pump(600);
+    mustang_select(&s, MUSTANG_NONE); mustang_view(&s, &v); CHECK(v.preset == 4 && !v.pending); /* empty */
+    mustang_select(&s, 77); CHECK(is_hex(pump(100), "3500060a044202084d")); amp_slot(77);
+    mustang_view(&s, &v); CHECK(v.preset == 77 && !v.pending && v.previous == 4);
+    pump(600); amp_dial(0, 0.5f, 1); mustang_dial(&s, 0, 5); pump(100);
+    mustang_select(&s, 77); CHECK(pump(100) == 9); amp_slot(77);
+    mustang_view(&s, &v); CHECK(v.preset == 77 && !v.pending && v.previous == 4 && !v.dial_known);
+}
+
 static void amp_eq(uint8_t eq)
 {
     uint8_t n = eq ? 4 : 2, b[] = {0x35, 0, 0, 0x12, 0, 0x9a, 1, 0, 8, 1, 0x10, 0};
@@ -342,6 +355,7 @@ static void screen_state(void)
         amp_reply(4, junk, sizeof(junk), part, part & 4);   /* a whole preset: ignored */
         amp_reply(12, list, n, part, part & 4);
         amp_slot(41); mustang_view(&s, &v);
+        CHECK(v.names_rev && v.names && v.favorites[3] == MUSTANG_NONE);
         CHECK(!strcmp(v.name, "PRESET  No 42   ") && v.preset == 41 && !v.pending && !v.known);
         CHECK(!memcmp(names[99], "PRESET  No 100  ", 16) && names[100][0] == 0x55);
     }
@@ -490,7 +504,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone();
+    dials(); tone(); favorites();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

@@ -746,6 +746,13 @@ void trans_mustang_dial(u8 dial, int clicks)
     local_irq_enable();
 }
 
+void trans_mustang_select(u8 slot)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_select(&trans_mustang, slot);
+    local_irq_enable();
+}
+
 void trans_mustang_last(void)
 {
     local_irq_disable();

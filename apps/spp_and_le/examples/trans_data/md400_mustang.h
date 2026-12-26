@@ -46,6 +46,7 @@
 #define MUSTANG_FRAME_GAP_MS  20
 #define MUSTANG_CONFIRM_MS    600
 #define MUSTANG_NAME_LEN      16
+#define MUSTANG_FAVORITES     4
 #define MUSTANG_BODY_MAX      64
 #define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
 #define MUSTANG_READ_TRIES    3
@@ -90,7 +91,8 @@ enum { /* reply parser */
 enum { MUSTANG_LINK_BT_OFF = 0, MUSTANG_LINK_SEARCH, MUSTANG_LINK_READY };
 typedef struct {
     uint8_t link;
-    uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs */
+    uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
+                       * 4 favorites */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
@@ -105,6 +107,11 @@ typedef struct {
     uint8_t tap_lit;    /* tile for the last tap, or MUSTANG_NONE */
     uint8_t tap_none;   /* this preset has no delay to set */
     uint16_t delay_ms;  /* 0 until known */
+    uint8_t favorites[MUSTANG_FAVORITES]; /* zero-based presets, or MUSTANG_NONE */
+    uint8_t favorite_note;   /* 1..4: that favorite was just stored, or 0 */
+    uint8_t favorite_failed; /* ... but could not be saved */
+    uint8_t names_rev;       /* changes when a name does */
+    const char (*names)[MUSTANG_NAME_LEN]; /* all presets, or 0 */
     char name[MUSTANG_NAME_LEN + 1];
 } mustang_view_t;
 
@@ -166,6 +173,7 @@ typedef struct {
     uint8_t name_left;
     uint8_t name_at;
     uint8_t name_index;
+    uint8_t names_rev;
     uint8_t rx_body[MUSTANG_BODY_MAX];
 } mustang_t;
 
@@ -736,6 +744,7 @@ static inline void mustang_reply(mustang_t *s)
         char *name = s->names[first];
         memset(name, 0, MUSTANG_NAME_LEN);
         for (i = 0; i < size[1] && i < MUSTANG_NAME_LEN; ++i) name[i] = mustang_printable(p[text[1] + i]);
+        s->names_rev++;
     }
 }
 
@@ -828,6 +837,7 @@ static inline void mustang_rx_byte(mustang_t *s, uint8_t b)
         else if (s->rx_used < MUSTANG_BODY_MAX) s->rx_body[s->rx_used++] = b;
         else s->rx_kind = 0; /* long replies, such as whole presets, are not needed */
         if (!--s->rx_body_left) {
+            if (s->rx_kind == 12) s->names_rev++;
             mustang_reply(s);
             s->rx_state = MUSTANG_RX_TAG;
         }
@@ -879,6 +889,10 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->tap_lit = s->tap_lit;
     v->tap_none = s->tap_none;
     v->delay_ms = s->delay_ms;
+    memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
+    v->favorite_note = v->favorite_failed = 0;
+    v->names_rev = s->names_rev;
+    v->names = (const char (*)[MUSTANG_NAME_LEN])s->names;
     memset(v->name, 0, sizeof(v->name));
     if (s->names && v->preset < MUSTANG_PRESETS) memcpy(v->name, s->names[v->preset], MUSTANG_NAME_LEN);
 }

@@ -18,17 +18,18 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 
 ![The welcome screen: the Swamp Guitar Gear logo beside a sound wave in the four switch colors](site/screen-welcome.png)
 
-| Control | Effects layout | Presets layout |
-| --- | --- | --- |
-| Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
-| Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
-| Hold switch 3 | tap tempo | tap tempo |
-| Hold switch 4 | tone knobs | tone knobs |
-| Knob 1 | browse presets | browse presets |
-| Knobs 2, 3 | gain, volume | gain, volume |
-| Knob 4 | EQ setting 1-9 | EQ setting 1-9 |
-| EDIT | go to presets | go to effects |
-| EDIT twice | normal Nexfoot screens | normal Nexfoot screens |
+| Control | Effects layout | Presets layout | Favourites layout |
+| --- | --- | --- | --- |
+| Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 | load favourite 1, 2, 3, 4 |
+| Switches 1+2 / 3+4 together | previous / next preset | previous / next preset | previous / next preset |
+| Hold switch 1 or 2 | - | - | store the current preset there |
+| Hold switch 3 | tap tempo | tap tempo | store the current preset there |
+| Hold switch 4 | tone knobs | tone knobs | store the current preset there |
+| Knob 1 | browse presets | browse presets | browse presets |
+| Knobs 2, 3 | gain, volume | gain, volume | gain, volume |
+| Knob 4 | EQ setting 1-9 | EQ setting 1-9 | EQ setting 1-9 |
+| EDIT | go to presets | go to favourites | go to effects |
+| EDIT twice | normal Nexfoot screens | normal Nexfoot screens | normal Nexfoot screens |
 
 In Mustang mode the pedal looks only for the amp, so it connects quickly and phones cannot take
 its place. The normal screens hold the pedal's settings and accept phones and other MIDI devices. Return to Mustang mode by switching the pedal
@@ -37,6 +38,7 @@ Knob changes other than the EQ are live only. Volume rises at most 1 dB at a tim
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+Favourites are preset numbers kept in the pedal, so they survive switching off. Nothing is written to the amp.
 With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level, and the switches turn
 effects on and off. Hold switch 4 again, or press EDIT, to go back. `N/A` means the preset's amp or reverb
 doesn't have that control. The modulated hall reverb keeps its level in dB, from -30 to 0.
