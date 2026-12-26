@@ -14,13 +14,26 @@ from nexfoot_web_package import WEB_BOOT_END, WEB_SCHEMA, validate_web_image
 LOADER_DEVICE_TYPE = 0x03
 FLASH_ID = 0xCD7113
 IO_SIZE = 512
+READ_ATTEMPTS = 8
+SECTOR_ATTEMPTS = 4
+
+
+def flash_read(jl, address: int, size: int) -> bytes:
+    """Reading is safe to repeat. USB can fail briefly after the loader starts."""
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            return jl.loader_flash_read(address, size)
+        except OSError:
+            if attempt == READ_ATTEMPTS:
+                raise
+            time.sleep(0.25 * attempt)
 
 
 def read_exact(jl, address: int, length: int) -> bytes:
     data = bytearray()
     for offset in range(0, length, IO_SIZE):
         size = min(IO_SIZE, length - offset)
-        part = jl.loader_flash_read(address + offset, size)
+        part = flash_read(jl, address + offset, size)
         if len(part) != size:
             raise RuntimeError(f"short flash read at 0x{address + offset:x}")
         data.extend(part)
@@ -64,6 +77,26 @@ def prepare_plan(jl, image: bytes, protected_end: int = BOOT_END) -> tuple[bytes
     return backup, bytes(target), changed
 
 
+def write_sector(jl, at: int, data: bytes, protected_end: int) -> None:
+    """Erase, write and read back one sector, repeating the whole sector if USB fails."""
+    for attempt in range(1, SECTOR_ATTEMPTS + 1):
+        check_range(at, SECTOR, protected_end)
+        try:
+            jl.loader_flash_erase_sector(at)
+            for offset in range(0, SECTOR, IO_SIZE):
+                chunk = data[offset:offset + IO_SIZE]
+                check_range(at + offset, len(chunk), protected_end)
+                jl.loader_flash_write(at + offset, chunk)
+            if read_exact(jl, at, SECTOR) == data:
+                return
+            error = None
+        except OSError as problem:
+            error = problem
+        if attempt < SECTOR_ATTEMPTS:
+            time.sleep(0.5 * attempt)
+    raise RuntimeError(f"could not write and verify 0x{at:x}; leave device in recovery and retry") from error
+
+
 def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_end: int = BOOT_END) -> dict:
     backup, target, changed = prepare_plan(jl, image, protected_end)
     backup_path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,14 +110,7 @@ def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_en
         raise RuntimeError("backup readback failed")
     progress(f"Saved full-flash backup: {backup_path}")
     for index, at in enumerate(changed, 1):
-        check_range(at, SECTOR, protected_end)
-        jl.loader_flash_erase_sector(at)
-        for offset in range(0, SECTOR, IO_SIZE):
-            chunk = target[at + offset:at + offset + IO_SIZE]
-            check_range(at + offset, len(chunk), protected_end)
-            jl.loader_flash_write(at + offset, chunk)
-        if read_exact(jl, at, SECTOR) != target[at:at + SECTOR]:
-            raise RuntimeError(f"readback mismatch at 0x{at:x}; leave device in recovery and retry")
+        write_sector(jl, at, target[at:at + SECTOR], protected_end)
         progress(f"Verified sector {index}/{len(changed)} at 0x{at:x}")
     if read_exact(jl, 0, len(target)) != target:
         raise RuntimeError("final image readback mismatch; app was not started")
