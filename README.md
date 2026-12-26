@@ -13,8 +13,10 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 ## Use it
 
 1. Close Fender Tone everywhere. The amp accepts one Bluetooth connection.
-2. Turn on the amp, then the pedal. It starts in Mustang mode and looks for the amp;
+2. Turn on the amp, then the pedal. It shows a welcome screen for two seconds and looks for the amp;
    the preset number and name appear once it is connected.
+
+![The welcome screen: a sound wave in the four switch colors](site/screen-welcome.png)
 
 | Control | Effects layout | Presets layout |
 | --- | --- | --- |

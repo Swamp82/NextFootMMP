@@ -101,6 +101,7 @@
 
 #define MD400_BOOT_ANIM_DURATION_MS 800
 #define MD400_BOOT_ANIM_STEP_MS      30
+#define MD400_MUSTANG_WELCOME_MS     2200
 #define MD400_BOOT_ANIM_STEPS        \
     (MD400_BOOT_ANIM_DURATION_MS / MD400_BOOT_ANIM_STEP_MS)
 #define MD400_BOOT_ANIM_STAGGER_STEPS 3
@@ -4639,6 +4640,31 @@ void md400_display_mustang_set_active(u8 active)
     local_irq_enable();
 }
 
+/* Takes the place of the boot animation. The amp is searched for meanwhile.
+ * Returns 1 while it owns the panel. */
+static u8 md400_mustang_welcome_tick(void)
+{
+    static u8 next;
+    u32 elapsed;
+
+    if (!md400_boot_anim_active) {
+        return 0;
+    }
+    elapsed = sys_timer_get_ms() - md400_boot_anim_start_ms;
+    if (elapsed >= MD400_MUSTANG_WELCOME_MS) {
+        md400_boot_anim_active = 0;
+        md400_mustang_drawn.valid = 0;
+        return 0;
+    }
+    while ((next < MV_WELCOME_STEPS) && (next <= elapsed / MD400_BOOT_ANIM_STEP_MS)) {
+        mustang_welcome_paint(next);
+        if (!next++) {
+            md400_lcd_pin_output(MD400_LCD_LIGHT, MD400_LCD_LIGHT_ON);
+        }
+    }
+    return 1;
+}
+
 static void md400_mustang_tick(void)
 {
     mustang_view_t view;
@@ -4670,8 +4696,10 @@ static void md400_display_refresh_tick(void *priv)
         return;
     }
 
-    if (md400_mustang_view_active && !md400_boot_anim_active) {
-        md400_mustang_tick();
+    if (md400_mustang_view_active) {
+        if (!md400_mustang_welcome_tick()) {
+            md400_mustang_tick();
+        }
         md400_display_drawing = 0;
         return;
     }

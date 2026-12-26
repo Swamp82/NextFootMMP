@@ -14,10 +14,20 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
 static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
+static void save(const char *file)
+{
+    FILE *f = fopen(file, "wb"); int i;
+    fprintf(f, "P6 320 176 255\n");
+    for (i = 0; i < 320 * 176; ++i) {
+        u16 c = screen[i];
+        fputc((c >> 11) * 255 / 31, f); fputc(((c >> 5) & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f);
+    }
+    fclose(f);
+}
 static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t layout, uint8_t preset, uint8_t pending,
                  uint8_t known, uint8_t on, uint8_t previous, const char *name)
 {
-    mustang_view_t v; FILE *f; int i;
+    mustang_view_t v;
     mustang_drawn_t fresh; static u16 kept[320 * 176];
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
     v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
@@ -28,16 +38,17 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
     mustang_view_paint(&fresh, &v, 3, 0);
     if (memcmp(kept, screen, sizeof(screen))) { printf("%s: partial repaint differs\n", file); bad = 1; }
-    f = fopen(file, "wb"); fprintf(f, "P6 320 176 255\n");
-    for (i = 0; i < 320 * 176; ++i) {
-        u16 c = screen[i];
-        fputc((c >> 11) * 255 / 31, f); fputc(((c >> 5) & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f);
-    }
-    fclose(f);
+    save(file);
 }
 int main(void)
 {
-    static mustang_drawn_t d;
+    static mustang_drawn_t d; uint8_t step;
+    memset(screen, 0x55, sizeof(screen));
+    for (step = 0; step < MV_WELCOME_STEPS; ++step) {
+        mustang_welcome_paint(step);
+        if (step == 14) save("01-welcome-growing.ppm");
+    }
+    save("02-welcome.ppm");
     show("1-search.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
     show("2-reading.ppm", &d, 2, 0, 255, 0, 0, 15, 255, "");
     show("3-effects.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");

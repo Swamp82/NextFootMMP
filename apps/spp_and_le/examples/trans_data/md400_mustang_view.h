@@ -24,6 +24,10 @@
 #define MV_TILE_H 56
 #define MV_TILE_W 74
 
+#define MV_WELCOME_STEPS 33 /* the words, then 32 bars */
+
+static const uint16_t mv_colors[4] = {0xfc60, 0x4d9f, 0x3f0c, 0xf6e6}; /* one per footswitch */
+
 typedef struct {
     mustang_view_t v;
     uint8_t valid, dots, red;
@@ -161,16 +165,15 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
 {
     static const char *const effects[4] = {"STOMP", "MOD", "DELAY", "REVERB"};
     static const char *const moves[4] = {"PREV", "NEXT", "LAST", "+10"};
-    static const uint16_t colors[4] = {0xfc60, 0x4d9f, 0x3f0c, 0xf6e6};
     uint16_t x = (uint16_t)(i * 80 + 3), ink, fill;
     const char *state;
     char number[4];
 
     if (v->layout == 2) {
         uint8_t lit = i == v->tap_lit;
-        fill = lit ? colors[2] : MV_BLACK; ink = lit ? MV_BLACK : v->tap_none ? MV_DARK : MV_WHITE;
+        fill = lit ? mv_colors[2] : MV_BLACK; ink = lit ? MV_BLACK : v->tap_none ? MV_DARK : MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
-        if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, colors[2]);
+        if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, mv_colors[2]);
         mv_center(x, MV_TILE_W, MV_TILE_Y + 21, "TAP", 2, ink, fill);
         return;
     }
@@ -189,12 +192,29 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         return;
     }
     if (!(v->known & (1u << i))) { fill = MV_BLACK; ink = MV_DARK; state = "--"; }
-    else if (v->on & (1u << i)) { fill = colors[i]; ink = MV_BLACK; state = "ON"; }
+    else if (v->on & (1u << i)) { fill = mv_colors[i]; ink = MV_BLACK; state = "ON"; }
     else { fill = MV_BLACK; ink = MV_GRAY; state = "OFF"; }
     MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
     if (fill == MV_BLACK) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, MV_DARK);
     mv_center(x, MV_TILE_W, MV_TILE_Y + 10, effects[i], 2, ink, fill);
     mv_center(x, MV_TILE_W, MV_TILE_Y + 32, state, 2, ink, fill);
+}
+
+/* Shown once at power-on: a sound wave grows from left to right in the switch colors.
+ * Call with 0, 1, ... MV_WELCOME_STEPS - 1. */
+static void mustang_welcome_paint(uint8_t step)
+{
+    static const uint8_t half[32] = {3, 5, 9, 6, 13, 20, 11, 7, 16, 26, 33, 21, 12, 24, 35, 28,
+                                     17, 30, 36, 23, 14, 27, 19, 10, 22, 15, 8, 12, 18, 9, 5, 3};
+    uint8_t i;
+    if (!step) {
+        MV_FILL(0, 0, 320, 176, MV_BLACK);
+        mv_center(0, 320, 16, "WELCOME", 6, MV_WHITE, MV_BLACK);
+        mv_center(0, 320, 70, "MUSTANG MICRO PLUS", 2, MV_GRAY, MV_BLACK);
+    } else if (step < MV_WELCOME_STEPS) {
+        i = (uint8_t)(step - 1);
+        MV_FILL(i * 10 + 2, 132 - half[i], 6, 2 * half[i], mv_colors[i / 8]);
+    }
 }
 
 /* Paints only what changed since the last call. Set d->valid to 0 to repaint all. */
