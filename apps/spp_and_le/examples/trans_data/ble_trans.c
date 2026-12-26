@@ -3044,6 +3044,10 @@ static void md400_ui_display_sync(void);
  * All state is RAM only.
  */
 static u8 md400_daw_active;       /* display and controls taken over */
+static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
+static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets */
+static u8 md400_mustang_leds;
+static void md400_mustang_gesture(u8 event, u8 control);
 static u8 md400_daw_waiting;
 static u8 md400_daw_requested;    /* host asked for DAW mode */
 static u8 md400_daw_user_off;     /* user left with the edit key; stay off */
@@ -6695,6 +6699,10 @@ static void md400_emit_gesture(u8 event, u8 control, u8 value)
     int display_msg;
     u8 out_value;
 
+    if (md400_mustang_active) {
+        md400_mustang_gesture(event, control);
+        return;
+    }
     if (md400_daw_active) {
         md400_daw_gesture(event, control);
         return;
@@ -6911,7 +6919,7 @@ static void md400_encoder_button_gesture(u8 encoder, u8 down, u8 value)
     }
 
     /* DAW mode always uses the full press/short/long/combo gesture engine. */
-    if ((md400_foot_mode == MD400_FOOT_MODE_PEDAL) && !md400_daw_active) {
+    if ((md400_foot_mode == MD400_FOOT_MODE_PEDAL) && !md400_daw_active && !md400_mustang_active) {
         index = encoder - 1;
         bit = BIT(index);
         if (down) {
@@ -7424,9 +7432,138 @@ static void md400_daw_timer_tick(void *priv)
         printf("[MD400_DAW] host timeout\r\n");
         return;
     }
-    if (md400_daw_requested && !md400_daw_active && !md400_daw_user_off &&
+    if (md400_daw_requested && !md400_daw_active && !md400_daw_user_off && !md400_mustang_active &&
         (md400_ui_mode != MD400_UI_MODE_EDIT) && !md400_board_power_is_softoff()) {
         md400_daw_enter();
+    }
+}
+
+/* ---- Mustang Micro Plus mode: the pedal starts in it ----
+ * Switch 1-4: stomp, mod, delay, reverb; or previous, next, last preset, +10.
+ * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
+ * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
+static void md400_mustang_enter(void)
+{
+    u8 i;
+
+    if (md400_mustang_active || md400_daw_active || (md400_ui_mode != MD400_UI_MODE_PERFORM)) {
+        return;
+    }
+    md400_mustang_active = 1;
+    md400_mustang_layout = 0;
+    md400_mustang_leds = 0;
+    md400_daw_reset_gestures();
+    for (i = 0; i < MD400_ENCODER_COUNT; i++) {
+        md400_daw_enc_prev[i] = (u8)md400_ms32_get_encoder_value(i + 1);
+    }
+    md400_display_mustang_set_active(1);
+    trans_mustang_names(md400_display_mustang_names());
+    md400_led_sync();
+}
+
+static void md400_mustang_leave(void)
+{
+    if (!md400_mustang_active) {
+        return;
+    }
+    trans_mustang_names(NULL); /* before the display reuses the buffer */
+    md400_mustang_active = 0;
+    md400_daw_reset_gestures();
+    md400_display_mustang_set_active(0);
+    md400_sync_ms32_encoder_runtime_values();
+    md400_ui_display_sync();
+}
+
+static void md400_mustang_gesture(u8 event, u8 control)
+{
+    if (event == MD400_EVENT_COMBO_SHORT) {
+        if (control == 0x03) {
+            trans_mustang_step(-1);
+        } else if (control == 0x0c) {
+            trans_mustang_step(1);
+        }
+        return;
+    }
+    if ((event != MD400_EVENT_ENCODER_SHORT) || (control < 1) || (control > MD400_ENCODER_COUNT)) {
+        return;
+    }
+    if (!md400_mustang_layout) {
+        trans_mustang_toggle(control - 1);
+    } else if (control == 1) {
+        trans_mustang_step(-1);
+    } else if (control == 2) {
+        trans_mustang_step(1);
+    } else if (control == 3) {
+        trans_mustang_last();
+    } else {
+        trans_mustang_step(10);
+    }
+}
+
+static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
+{
+    u8 index = encoder - 1;
+    int delta = (int)(value & 0x7f) - (int)md400_daw_enc_prev[index];
+
+    if (event == MD400_EVENT_ENCODER_LEFT) {
+        delta = (delta >= 0) ? -1 : ((delta < -5) ? -5 : delta);
+    } else if (event == MD400_EVENT_ENCODER_RIGHT) {
+        delta = (delta <= 0) ? 1 : ((delta > 5) ? 5 : delta);
+    } else {
+        return;
+    }
+    md400_daw_enc_prev[index] = value & 0x7f;
+    /* The counter stops at 0 and 127; recentre it so turning never stalls. */
+    if ((value < 16) || (value > 111)) {
+        md400_ms32_set_encoder_value(encoder, 64);
+        md400_daw_enc_prev[index] = 64;
+    }
+    if (encoder == 1) {
+        trans_mustang_step(delta);
+    }
+}
+
+/* Returns 1 if consumed. */
+static u8 md400_mustang_edit_key(u8 event)
+{
+    if (md400_mustang_active) {
+        if (event == MD400_EVENT_EDIT_DOUBLE) {
+            md400_mustang_leave();
+        } else if (event == MD400_EVENT_EDIT_SHORT) {
+            if (!md400_bt_user_enable_load()) {
+                md400_bt_set_user_enable(1);
+            } else {
+                md400_mustang_layout ^= 1;
+            }
+        }
+        return 1;
+    }
+    /* Mode cycle MIDI -> PEDAL -> (DAW ->) Mustang. */
+    if ((event == MD400_EVENT_EDIT_DOUBLE) && (md400_ui_mode == MD400_UI_MODE_PERFORM) &&
+        (md400_foot_mode == MD400_FOOT_MODE_PEDAL) && !md400_daw_active &&
+        !(md400_daw_requested && md400_daw_host_alive())) {
+        md400_foot_mode_set(MD400_FOOT_MODE_MIDI);
+        md400_mustang_enter();
+        return 1;
+    }
+    return 0;
+}
+
+/* Called by the display every refresh; the switch LEDs follow the same state. */
+void md400_mustang_view_get(mustang_view_t *view)
+{
+    u8 leds;
+
+    trans_mustang_view(view);
+    view->layout = md400_mustang_layout;
+    if (!md400_bt_user_enable_load()) {
+        view->link = MUSTANG_LINK_BT_OFF;
+    }
+    leds = ((view->link == MUSTANG_LINK_READY) && !md400_mustang_layout) ?
+           (view->on & view->known) : 0;
+    if (leds != md400_mustang_leds) {
+        md400_mustang_leds = leds;
+        md400_led_sync();
     }
 }
 
@@ -7461,6 +7598,9 @@ static u8 md400_daw_edit_key(u8 event)
 
 static void md400_edit_key_event(u8 event)
 {
+    if (md400_mustang_edit_key(event)) {
+        return;
+    }
     if (md400_daw_edit_key(event)) {
         return;
     }
@@ -8339,6 +8479,13 @@ static void md400_led_sync(void)
         return;
     }
 
+    if (md400_mustang_active) {
+        md400_led_policy_mode = md400_ui_mode;
+        md400_led_policy_mask = md400_mustang_leds;
+        md400_led_set_mask(md400_mustang_leds);
+        return;
+    }
+
     if (md400_daw_active) {
         md400_led_policy_mode = md400_ui_mode;
         md400_led_policy_mask = md400_daw_led_mask;
@@ -8374,7 +8521,7 @@ static void md400_ui_display_sync(void)
     md400_led_sync();
     md400_pedal_display_sync_data();
 
-    if (md400_daw_active) {
+    if (md400_daw_active || md400_mustang_active) {
         /* The DAW view owns the screen; the normal UI repaints on leave. */
         return;
     }
@@ -9694,6 +9841,9 @@ static void md400_pedal_send_value(u8 channel, u8 value, u8 trigger_value)
     int display_msg;
     u8 out_value;
 
+    if (md400_mustang_active) {
+        return; /* an expression pedal has no job here */
+    }
     if (md400_daw_active) {
         (void)trigger_value;
         md400_daw_pedal_value(value);
@@ -9827,6 +9977,10 @@ void md400_midi_send_encoder_cc(u8 encoder, u8 value, u8 event)
         return;
     }
 
+    if (md400_mustang_active) {
+        md400_mustang_rotate(encoder, value, event);
+        return;
+    }
     if (md400_daw_active) {
         md400_daw_rotate(encoder, value, event);
         return;
@@ -10296,6 +10450,7 @@ static void md400_control_init(void)
     }
     md400_control_ready = 1;
     md400_ui_display_sync();
+    md400_mustang_enter();
 }
 
 void md400_display_boot_state_prepare(void)

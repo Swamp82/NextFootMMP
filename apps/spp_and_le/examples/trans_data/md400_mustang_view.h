@@ -1,0 +1,181 @@
+/* The Mustang Micro Plus screen, 320 x 176, modelled on the amp's own display:
+ * boxed preset number, two-line name, and one tile above each footswitch.
+ *
+ * The includer defines MV_FILL(x, y, w, h, color) and
+ * MV_TEXT(x, y, text, length, scale, ink, background). MV_TEXT paints whole
+ * 5 x 8 cells, so text of the same length can be replaced without flicker.
+ * tools/preview_mustang.py draws the same code on a PC. */
+#ifndef MD400_MUSTANG_VIEW_H
+#define MD400_MUSTANG_VIEW_H
+#include "md400_mustang.h"
+
+#define MV_BLACK  0x0000
+#define MV_WHITE  0xffff
+#define MV_GRAY   0x8410
+#define MV_DARK   0x4208
+#define MV_RED    0xf800
+#define MV_BOX_X  8
+#define MV_BOX_Y  26
+#define MV_BOX_W  108
+#define MV_BOX_H  82
+#define MV_LINE   4
+#define MV_NAME_X 126
+#define MV_TILE_Y 116
+#define MV_TILE_H 56
+#define MV_TILE_W 74
+
+typedef struct {
+    mustang_view_t v;
+    uint8_t valid, dots, red;
+} mustang_drawn_t;
+
+static uint8_t mv_length(const char *text)
+{
+    uint8_t n = 0;
+    while (text[n]) n++;
+    return n;
+}
+
+static void mv_frame(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t t, uint16_t color)
+{
+    MV_FILL(x, y, w, t, color);
+    MV_FILL(x, y + h - t, w, t, color);
+    MV_FILL(x, y + t, t, h - 2 * t, color);
+    MV_FILL(x + w - t, y + t, t, h - 2 * t, color);
+}
+
+static void mv_center(uint16_t x, uint16_t w, uint16_t y, const char *text, uint8_t scale,
+                      uint16_t ink, uint16_t background)
+{
+    uint8_t n = mv_length(text);
+    uint16_t used = (uint16_t)(n * 6 * scale - scale);
+    MV_TEXT(x + (w - used) / 2, y, text, n, scale, ink, background);
+}
+
+static uint8_t mv_digits(char *out, uint8_t number)
+{
+    uint8_t n = 0;
+    if (number >= 100) out[n++] = (char)('0' + number / 100);
+    if (number >= 10) out[n++] = (char)('0' + number / 10 % 10);
+    out[n++] = (char)('0' + number % 10);
+    out[n] = 0;
+    return n;
+}
+
+/* The amp stores two lines of 8. Names saved elsewhere may only fit if split at a space. */
+static void mv_split(const char *name, char line[2][9])
+{
+    uint8_t n = mv_length(name), cut = 8, next = 8, i;
+    while (n && name[n - 1] == ' ') n--;
+    if (n > 8 && name[7] != ' ' && name[8] != ' ') {
+        for (i = 8; i > 0; --i) {
+            if (name[i - 1] == ' ' && n - i <= 8) { cut = (uint8_t)(i - 1); next = i; break; }
+        }
+    }
+    while (next < n && name[next] == ' ') next++;
+    memset(line, ' ', 18);
+    for (i = 0; i < cut && i < n; ++i) line[0][i] = name[i];
+    for (i = 0; next + i < n && i < 8; ++i) line[1][i] = name[next + i];
+    line[0][8] = line[1][8] = 0;
+}
+
+static void mv_number(const mustang_view_t *v, uint8_t clear)
+{
+    static const uint8_t scales[4] = {0, 8, 8, 5}; /* a cell is 8 rows high: stay inside the box */
+    char text[4] = "--";
+    uint8_t n = 2, scale;
+    if (v->link == MUSTANG_LINK_READY && v->preset < MUSTANG_PRESETS) n = mv_digits(text, (uint8_t)(v->preset + 1));
+    scale = scales[n];
+    if (clear) MV_FILL(MV_BOX_X + MV_LINE, MV_BOX_Y + MV_LINE, MV_BOX_W - 2 * MV_LINE, MV_BOX_H - 2 * MV_LINE, MV_BLACK);
+    mv_center(MV_BOX_X, MV_BOX_W, (uint16_t)(MV_BOX_Y + (MV_BOX_H - 7 * scale) / 2), text, scale,
+              v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
+}
+
+static void mv_name(const mustang_view_t *v)
+{
+    char line[2][9];
+    uint16_t ink = v->pending ? MV_GRAY : MV_WHITE;
+    if (v->link == MUSTANG_LINK_BT_OFF) mv_split("BT IS   OFF", line);
+    else if (v->link == MUSTANG_LINK_SEARCH) mv_split("LOOKING FOR AMP", line);
+    else if (v->preset >= MUSTANG_PRESETS) mv_split("READING AMP", line);
+    else mv_split(v->name[0] ? v->name : "PRESET", line);
+    MV_TEXT(MV_NAME_X, MV_BOX_Y + 8, line[0], 8, 4, ink, MV_BLACK);
+    MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
+}
+
+static void mv_tile(const mustang_view_t *v, uint8_t i)
+{
+    static const char *const effects[4] = {"STOMP", "MOD", "DELAY", "REVERB"};
+    static const char *const moves[4] = {"PREV", "NEXT", "LAST", "+10"};
+    static const uint16_t colors[4] = {0xfc60, 0x4d9f, 0x3f0c, 0xf6e6};
+    uint16_t x = (uint16_t)(i * 80 + 3), ink, fill;
+    const char *state;
+    char number[4];
+
+    if (v->layout) {
+        fill = MV_BLACK; ink = MV_WHITE;
+        MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
+        mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, MV_WHITE);
+        if (i == 2 && v->previous < MUSTANG_PRESETS) {
+            mv_digits(number, (uint8_t)(v->previous + 1));
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 10, moves[i], 2, ink, fill);
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 32, number, 2, ink, fill);
+        } else {
+            if (i == 2) ink = MV_DARK;
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 21, moves[i], 2, ink, fill);
+        }
+        return;
+    }
+    if (!(v->known & (1u << i))) { fill = MV_BLACK; ink = MV_DARK; state = "--"; }
+    else if (v->on & (1u << i)) { fill = colors[i]; ink = MV_BLACK; state = "ON"; }
+    else { fill = MV_BLACK; ink = MV_GRAY; state = "OFF"; }
+    MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
+    if (fill == MV_BLACK) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, MV_DARK);
+    mv_center(x, MV_TILE_W, MV_TILE_Y + 10, effects[i], 2, ink, fill);
+    mv_center(x, MV_TILE_W, MV_TILE_Y + 32, state, 2, ink, fill);
+}
+
+/* Paints only what changed since the last call. Set d->valid to 0 to repaint all. */
+static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint8_t dots, uint8_t red)
+{
+    uint8_t all = !d->valid, i;
+    uint8_t link = all || d->v.link != v->link;
+    uint8_t was = d->v.preset, is = v->preset;
+
+    if (all) {
+        MV_FILL(0, 0, 320, 176, MV_BLACK);
+        MV_TEXT(8, 5, "MUSTANG MICRO PLUS", 18, 2, MV_GRAY, MV_BLACK);
+        mv_frame(MV_BOX_X, MV_BOX_Y, MV_BOX_W, MV_BOX_H, MV_LINE, MV_WHITE);
+    }
+    if (link) MV_TEXT(244, 5, "BT", 2, 2, v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
+    if (all || d->dots != dots || d->red != red) {
+        for (i = 0; i < 3; ++i) MV_FILL(282 + i * 11, 9, 6, 6, i < dots ? (red ? MV_RED : MV_WHITE) : MV_DARK);
+    }
+    if (link || was != is) {
+        uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
+        mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
+    }
+    if (link || was != is || d->v.pending != v->pending || memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
+    if (link) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
+    if (v->link != MUSTANG_LINK_READY) {
+        if (link && v->link == MUSTANG_LINK_BT_OFF) {
+            mv_center(0, 320, 136, "PRESS EDIT TO TURN ON", 2, MV_WHITE, MV_BLACK);
+        } else if (link) {
+            mv_center(0, 320, 122, "TURN ON THE AMP", 2, MV_WHITE, MV_BLACK);
+            mv_center(0, 320, 148, "AND CLOSE FENDER TONE", 2, MV_GRAY, MV_BLACK);
+        }
+    } else {
+        for (i = 0; i < 4; ++i) {
+            uint8_t bit = (uint8_t)(1u << i);
+            if (link || d->v.layout != v->layout ||
+                (v->layout ? (i == 2 && d->v.previous != v->previous)
+                           : (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit)))
+                mv_tile(v, i);
+        }
+    }
+    d->v = *v;
+    d->dots = dots;
+    d->red = red;
+    d->valid = 1;
+}
+#endif

@@ -12,6 +12,7 @@
 #include "md400_display.h"
 #include "nexfoot_ui.h"
 #include "md400_ms32.h"
+#include "ble_trans.h"
 
 #define MD400_LCD_CS        IO_PORTB_05
 #define MD400_LCD_CLK       IO_PORTB_06
@@ -3631,7 +3632,7 @@ static void md400_daw_draw_card_full(u8 index)
  *   15 CUTOFF value   native Ableton cutoff pane (value 0..127)
  *   16 DIAL cx cy r value accent track background face pointer
  */
-#define MD400_DAW_RING_SIZE      1536
+#define MD400_DAW_RING_SIZE      1600 /* also holds the amp's 100 preset names */
 #define MD400_DAW_DRAWS_PER_TICK 64  /* records per refresh tick ... */
 #define MD400_DAW_DRAW_BUDGET_MS 12  /* ... or until this much time is spent */
 #define MD400_DAW_OP_CLEAR       0x10
@@ -4460,6 +4461,22 @@ void md400_display_daw_reset(void)
     local_irq_enable();
 }
 
+static void md400_display_restore_normal_nolock(void)
+{
+    /* Repaint the normal UI from scratch; its caches no longer match GRAM. */
+    md400_top_bar_label_valid = 0;
+    md400_top_bar_battery_valid = 0;
+    md400_top_bar_save_check_valid = 0;
+    md400_top_bar_bt_valid = 0;
+    memset(md400_value_cache_valid, 0, sizeof(md400_value_cache_valid));
+    md400_play_line_cache_valid = 0;
+    md400_play_label_cache_valid = 0;
+    md400_display_mark_full_screen_nolock();
+    if (md400_ui_mode == MD400_LCD_MODE_PLAY) {
+        md400_play_full_dirty = 1;
+    }
+}
+
 void md400_display_daw_set_active(u8 active)
 {
     active = !!active;
@@ -4475,18 +4492,7 @@ void md400_display_daw_set_active(u8 active)
     if (active) {
         md400_daw_screen_dirty = 1;
     } else {
-        /* Repaint the normal UI from scratch; its caches no longer match GRAM. */
-        md400_top_bar_label_valid = 0;
-        md400_top_bar_battery_valid = 0;
-        md400_top_bar_save_check_valid = 0;
-        md400_top_bar_bt_valid = 0;
-        memset(md400_value_cache_valid, 0, sizeof(md400_value_cache_valid));
-        md400_play_line_cache_valid = 0;
-        md400_play_label_cache_valid = 0;
-        md400_display_mark_full_screen_nolock();
-        if (md400_ui_mode == MD400_LCD_MODE_PLAY) {
-            md400_play_full_dirty = 1;
-        }
+        md400_display_restore_normal_nolock();
     }
     local_irq_enable();
 }
@@ -4596,6 +4602,56 @@ void md400_display_daw_set_accent(u16 color)
     local_irq_enable();
 }
 
+/* Mustang Micro Plus screen. It never runs together with the DAW view, so it
+ * borrows that view's ring for the preset names instead of using more RAM. */
+#define MV_FILL(x, y, w, h, color) md400_lcd_fill_rect((x), (y), (w), (h), (color))
+#define MV_TEXT(x, y, text, length, scale, ink, background) \
+    md400_daw_draw_text((x), (y), (text), (length), (scale), (ink), (background))
+#include "md400_mustang_view.h"
+typedef char md400_mustang_names_fit[(MD400_DAW_RING_SIZE >= MUSTANG_PRESETS * MUSTANG_NAME_LEN) ? 1 : -1];
+
+static u8 md400_mustang_view_active;
+static mustang_drawn_t md400_mustang_drawn;
+
+char *md400_display_mustang_names(void)
+{
+    return (char *)md400_daw_ring;
+}
+
+void md400_display_mustang_set_active(u8 active)
+{
+    active = !!active;
+    if (md400_mustang_view_active == active) {
+        return;
+    }
+    if (active) {
+        md400_display_daw_set_active(0);
+    }
+    local_irq_disable();
+    md400_daw_ring_reset_nolock();
+    md400_mustang_drawn.valid = 0;
+    md400_mustang_view_active = active;
+    if (!active) {
+        md400_display_restore_normal_nolock();
+    } else {
+        memset(md400_daw_ring, 0, sizeof(md400_daw_ring));
+    }
+    local_irq_enable();
+}
+
+static void md400_mustang_tick(void)
+{
+    mustang_view_t view;
+
+    md400_mustang_view_get(&view);
+    mustang_view_paint(&md400_mustang_drawn, &view,
+                       md400_battery_visible ? md400_battery_dots : 0, md400_battery_red);
+    if (md400_lcd_first_frame_pending) {
+        md400_lcd_first_frame_pending = 0;
+        md400_lcd_pin_output(MD400_LCD_LIGHT, MD400_LCD_LIGHT_ON);
+    }
+}
+
 static void md400_display_refresh_tick(void *priv)
 {
     u8 i;
@@ -4610,6 +4666,12 @@ static void md400_display_refresh_tick(void *priv)
     md400_display_drawing = 1;
 
     if (md400_display_shutdown_animation_tick()) {
+        md400_display_drawing = 0;
+        return;
+    }
+
+    if (md400_mustang_view_active && !md400_boot_anim_active) {
+        md400_mustang_tick();
         md400_display_drawing = 0;
         return;
     }

@@ -1,0 +1,98 @@
+"""Draw the pedal's Mustang screen on a PC, with the firmware's own drawing code and font.
+
+  python tools/preview_mustang.py OUTPUT_FOLDER   (needs Pillow and a C compiler, $CC or cc)
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
+MAIN = r"""
+static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t layout, uint8_t preset, uint8_t pending,
+                 uint8_t known, uint8_t on, uint8_t previous, const char *name)
+{
+    mustang_view_t v; FILE *f; int i;
+    mustang_drawn_t fresh; static u16 kept[320 * 176];
+    memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
+    v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
+    v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
+    mustang_view_paint(d, &v, 3, 0);
+    /* Updating in place must look the same as a full repaint. */
+    memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
+    mustang_view_paint(&fresh, &v, 3, 0);
+    if (memcmp(kept, screen, sizeof(screen))) { printf("%s: partial repaint differs\n", file); bad = 1; }
+    f = fopen(file, "wb"); fprintf(f, "P6 320 176 255\n");
+    for (i = 0; i < 320 * 176; ++i) {
+        u16 c = screen[i];
+        fputc((c >> 11) * 255 / 31, f); fputc(((c >> 5) & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f);
+    }
+    fclose(f);
+}
+int main(void)
+{
+    static mustang_drawn_t d;
+    show("1-search.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
+    show("2-reading.ppm", &d, 2, 0, 255, 0, 0, 15, 255, "");
+    show("3-effects.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    show("4-loading.ppm", &d, 2, 0, 41, 1, 0, 15, 0, "SURF    TWANG   ");
+    show("5-user-name.ppm", &d, 2, 0, 41, 0, 15, 2, 0, "Jumpy big lead");
+    show("6-presets.ppm", &d, 2, 1, 99, 0, 15, 2, 41, "MARSHALLCRUNCH");
+    show("7-bt-off.ppm", &d, 0, 1, 99, 0, 15, 2, 41, "MARSHALLCRUNCH");
+    show("8-back.ppm", &d, 2, 0, 9, 0, 13, 5, 99, "WWWWWWWWgggggggg");
+    if (outside) printf("%d pixels outside the screen\n", outside);
+    return bad || outside;
+}
+"""
+
+
+def function(text, name):
+    start = re.search(r"^static [^\n;]*\b" + name + r"\([^;{]*\)\s*\{", text, re.M).start()
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def main():
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    text = (SOURCE / "md400_display.c").read_text(encoding="utf-8")
+    parts = [function(text, n) for n in ("md400_lcd_font5x7", "md400_daw_draw_descender", "md400_daw_draw_text")]
+    code = """#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+typedef uint8_t u8; typedef uint16_t u16;
+#define BIT(n) (1u << (n))
+#define MD400_LCD_HEIGHT 176
+#define MD400_LCD_HW_SPI_ENABLE 1
+static u8 md400_lcd_font_mixed_case; static u16 screen[320 * 176]; static int outside, bad;
+static void md400_lcd_fill_rect(int x, int y, int w, int h, u16 c)
+{ int i, j; for (j = y; j < y + h; ++j) for (i = x; i < x + w; ++i)
+  if (i < 0 || i > 319 || j < 0 || j > 175) outside++; else screen[j * 320 + i] = c; }
+static const u8 *md400_lcd_font5x7(char ch);
+static void md400_lcd_blit_glyph(u16 x, u16 y, char ch, u8 scale, u16 fg, u16 bg)
+{ const u8 *r = md400_lcd_font5x7(ch); int i, j; for (j = 0; j < 7; ++j) for (i = 0; i < 5; ++i)
+  md400_lcd_fill_rect(x + i * scale, y + j * scale, scale, scale, r[j] & BIT(4 - i) ? fg : bg); }
+""" + "\n".join(parts) + """
+#define MV_FILL md400_lcd_fill_rect
+#define MV_TEXT md400_daw_draw_text
+#include "md400_mustang_view.h"
+""" + MAIN
+    (out / "preview.c").write_text(code, encoding="utf-8")
+    exe = out / "preview.exe"
+    compiler = os.environ.get("CC", "cc")
+    if Path(compiler).stem == "cl":
+        command = [compiler, "/nologo", "/W3", "/D_CRT_SECURE_NO_WARNINGS", f"/I{SOURCE}", "preview.c", f"/Fe{exe}"]
+    else:
+        command = [compiler, "-Wall", f"-I{SOURCE}", "preview.c", "-o", str(exe)]
+    subprocess.run(command, cwd=out, check=True)
+    subprocess.run([str(exe)], cwd=out, check=True)
+    for ppm in sorted(out.glob("*.ppm")):
+        Image.open(ppm).save(ppm.with_suffix(".png"), optimize=True)
+        ppm.unlink()
+
+
+if __name__ == "__main__":
+    main()

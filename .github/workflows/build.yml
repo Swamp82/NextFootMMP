@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: cc -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover tests/test_mustang.c -o /tmp/t && /tmp/t
       - run: python3 tests/test_updater.py
+      - run: pip install --quiet pillow && python3 tools/preview_mustang.py /tmp/preview
 
   firmware:
     runs-on: ubuntu-24.04

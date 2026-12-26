@@ -104,6 +104,10 @@ u8 md400_display_pixel_capture_request(void);
 #define MD400_DISPLAY_DAW_FLAG_METER    0x02
 #define MD400_DISPLAY_DAW_FLAG_BIPOLAR  0x04
 
+/* Mustang Micro Plus screen. The names buffer holds 100 x 16 characters. */
+void md400_display_mustang_set_active(u8 active);
+char *md400_display_mustang_names(void);
+
 void md400_display_daw_reset(void);
 void md400_display_daw_set_active(u8 active);
 void md400_display_daw_app_name(const char *title);

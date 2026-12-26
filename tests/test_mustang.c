@@ -17,12 +17,12 @@ static int is_hex(uint8_t n, const char *hex)
     if (strcmp(text, hex)) { printf("got %s want %s\n", text, hex); return 0; }
     return 1;
 }
-/* Run the 2 ms pump until something other than a heartbeat is sent. */
+/* Run the 2 ms pump until something other than a heartbeat or a read is sent. */
 static uint8_t pump(uint32_t limit)
 {
     uint32_t end = now + limit;
     for (; now != end; now += 2) {
-        uint8_t n = mustang_next(&s, now, out), beat = s.sending == MUSTANG_SEND_BEAT;
+        uint8_t n = mustang_next(&s, now, out), beat = s.sending == MUSTANG_SEND_BEAT || s.sending == MUSTANG_SEND_READ;
         if (!n) continue;
         mustang_sent(&s, now);
         if (!beat) return n;
@@ -38,13 +38,114 @@ static void amp_slot(uint8_t slot)
 {
     uint8_t f[] = {0x35, 0, 10, 0x12, 8, 0x08, 1, 0x2a, 4, 0x08, 0, 0x20, 1};
     f[10] = slot;
-    mustang_notify(&s, f, sizeof(f));
+    mustang_notify(&s, f, sizeof(f), now);
 }
 static void start(uint32_t at)
 {
     int i;
     now = at; mustang_reset(&s, now);
     for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
+}
+
+static char names[MUSTANG_PRESETS + 1][MUSTANG_NAME_LEN];
+/* Send an outer response, split like the amp does. `last` marks middle parts 0x35 too. */
+static void amp_reply(uint8_t kind, const uint8_t *body, uint32_t length, uint8_t part, uint8_t last)
+{
+    static uint8_t m[8192];
+    uint8_t f[260];
+    uint32_t n = 0, inner = length, outer, at;
+    outer = 2 + 1 + (length > 127 ? 2 : 1) + length;
+    m[n++] = 0x12;
+    if (outer > 127) { m[n++] = (uint8_t)(outer | 0x80); m[n++] = (uint8_t)(outer >> 7); } else m[n++] = (uint8_t)outer;
+    m[n++] = 0x08; m[n++] = 2;
+    m[n++] = (uint8_t)(kind << 3 | 2);
+    if (inner > 127) { m[n++] = (uint8_t)(inner | 0x80); m[n++] = (uint8_t)(inner >> 7); } else m[n++] = (uint8_t)inner;
+    memcpy(m + n, body, length); n += length;
+    for (at = 0; at < n; at += part) {
+        uint8_t size = (uint8_t)(n - at < part ? n - at : part);
+        f[0] = at + size >= n ? 0x35 : at ? (last ? 0x35 : 0x34) : 0x33;
+        f[1] = 0; f[2] = size; memcpy(f + 3, m + at, size);
+        mustang_notify(&s, f, (uint16_t)(size + 3), now);
+    }
+}
+static void amp_effect(uint8_t effect, uint8_t bypass)
+{
+    uint8_t b[32], n = 0, k = (uint8_t)strlen(mustang_nodes[effect]);
+    b[n++] = 0x0a; b[n++] = k; memcpy(b + n, mustang_nodes[effect], k); n = (uint8_t)(n + k);
+    b[n++] = 0x12; b[n++] = 6; memcpy(b + n, "bypass", 6); n = (uint8_t)(n + 6);
+    if (bypass) { b[n++] = 0x30; b[n++] = 1; }
+    amp_reply(9, b, n, 117, 0);
+}
+static void screen_state(void)
+{
+    static uint8_t list[4096], junk[3000];
+    mustang_view_t v;
+    uint32_t n = 0;
+    uint8_t part, bits, len;
+    int i;
+
+    for (i = 0; i < MUSTANG_PRESETS; ++i) {
+        char t[20]; sprintf(t, "PRESET  No %-5d", i + 1);
+        list[n++] = 0x0a; list[n++] = 16; memcpy(list + n, t, 16); n += 16;
+    }
+    memset(junk, 0xa5, sizeof(junk));
+    for (part = 5; part < 125; part = (uint8_t)(part + 4)) {
+        start(1000); s.names = names; memset(names, 0x55, sizeof(names));
+        amp_reply(4, junk, sizeof(junk), part, part & 4);   /* a whole preset: ignored */
+        amp_reply(12, list, n, part, part & 4);
+        amp_slot(41); mustang_view(&s, &v);
+        CHECK(!strcmp(v.name, "PRESET  No 42   ") && v.preset == 41 && !v.pending && !v.known);
+        CHECK(!memcmp(names[99], "PRESET  No 100  ", 16) && names[100][0] == 0x55);
+    }
+    /* No storage: names are skipped without touching anything. */
+    s.names = 0; amp_reply(12, list, n, 117, 0); mustang_view(&s, &v); CHECK(!v.name[0]); s.names = names;
+
+    /* The pedal asks for all four states and shows what the amp says. */
+    for (bits = 0, i = 0; i < 400; ++i, now += 2) {
+        if (!(len = mustang_next(&s, now, out))) continue;
+        if (s.sending == MUSTANG_SEND_READ) {
+            if (!s.sending_arg) CHECK(is_hex(len, "3500130a115a0f0a0573746f6d701206627970617373"));
+            bits |= (uint8_t)(1u << s.sending_arg);
+        }
+        mustang_sent(&s, now);
+    }
+    CHECK(bits == 15);
+    amp_effect(0, 1); amp_effect(1, 0); amp_effect(3, 1); mustang_view(&s, &v);
+    CHECK(v.known == 0x0b && (v.on & v.known) == 0x02);
+    for (bits = 0, i = 0; i < 3000; ++i, now += 2) { /* only the missing one is asked again */
+        if (!mustang_next(&s, now, out)) continue;
+        if (s.sending == MUSTANG_SEND_READ) { CHECK(s.sending_arg == 2); bits++; }
+        mustang_sent(&s, now);
+    }
+    CHECK(bits == MUSTANG_READ_TRIES);
+
+    /* A switch press shows at once; an old answer does not undo it. */
+    mustang_toggle(&s, 0); mustang_view(&s, &v); CHECK(v.on & 1);
+    amp_effect(0, 1); mustang_view(&s, &v); CHECK(v.on & 1);
+    CHECK(is_hex(pump(100), "3500160a14a201110a0573746f6d7012066279706173733000"));
+    amp_effect(0, 1); mustang_view(&s, &v); CHECK(!(v.on & 1)); /* later change on the amp */
+
+    /* Spinning the knob: one request at a time, newest wins, never lost. */
+    for (i = 0; i < 7; ++i) mustang_step(&s, 1);
+    mustang_view(&s, &v); CHECK(v.preset == 48 && v.pending && !v.known && !strncmp(v.name, "PRESET  No 49", 13));
+    CHECK(pump(100) == 9 && out[8] == 48);
+    mustang_step(&s, 5); mustang_step(&s, -1); CHECK(pump(300) == 0);
+    amp_slot(48); mustang_view(&s, &v); CHECK(v.preset == 52 && v.pending);
+    CHECK(pump(100) == 9 && out[8] == 52); amp_slot(52);
+    mustang_view(&s, &v); CHECK(v.preset == 52 && !v.pending && v.previous == 48);
+    mustang_select(&s, s.previous); CHECK(pump(100) == 9 && out[8] == 48);
+    /* Not confirmed: fall back to the preset the amp is really on. */
+    pump(1000); mustang_view(&s, &v); CHECK(v.preset == 52 && !v.pending);
+    mustang_step(&s, 50); mustang_view(&s, &v); CHECK(v.preset == 2);
+    mustang_step(&s, -10); mustang_view(&s, &v); CHECK(v.preset == 92);
+
+    /* Saving on the amp renames the preset. */
+    { uint8_t b[] = {0x08, 52, 0x12, 5, 'S', 'o', 'l', 'o', 0xc3};
+      start(0); s.names = names; amp_slot(52); amp_reply(13, b, sizeof(b), 117, 0);
+      mustang_view(&s, &v); CHECK(!strcmp(v.name, "Solo?")); }
+    /* A reply that lost its end does not swallow what follows. */
+    { uint8_t cut[] = {0x33, 0, 4, 0x12, 100, 0x2a, 90};
+      mustang_notify(&s, cut, sizeof(cut), now); now += 1500; amp_slot(7); CHECK(s.slot == 7); }
 }
 
 int main(void)
@@ -59,8 +160,8 @@ int main(void)
     now = 5; mustang_reset(&s, now); midi(0xc0, 71, 0, 2);
     for (i = 0; i < 7; ++i) { n = pump(1000); CHECK(is_hex(n, hello[i])); }
     CHECK(is_hex(pump(1000), "3500060a0442020847")); /* captured: preset 72 */
-    midi(0xc5, 0, 0, 2);  CHECK(is_hex(pump(100), "3500060a0442020800"));
-    midi(0xc0, 99, 0, 2); CHECK(is_hex(pump(100), "3500060a0442020863"));
+    amp_slot(71); midi(0xc5, 0, 0, 2);  CHECK(is_hex(pump(100), "3500060a0442020800"));
+    amp_slot(0); midi(0xc0, 99, 0, 2); CHECK(is_hex(pump(100), "3500060a0442020863"));
     midi(0xc0, 100, 0, 2); CHECK(pump(1000) == 0);
 
     /* Heartbeat: exact bytes and never 500 ms apart, across timer wrap. */
@@ -121,23 +222,25 @@ int main(void)
     }
     CHECK(!s.effect_pending);
 
-    /* Replies: skip long ones, survive every truncation and random bytes. */
+    /* Replies: join split ones, survive cut-off ones and random bytes. */
     amp_slot(3);
     { uint8_t first[] = {0x33, 0, 1, 0x12}, tail[] = {0x35, 0, 10, 0x12, 8, 8, 1, 0x2a, 4, 8, 9, 0x20, 1};
-      mustang_notify(&s, first, 4); mustang_notify(&s, tail, sizeof(tail)); CHECK(s.slot == 3);
-      mustang_notify(&s, tail, sizeof(tail)); CHECK(s.slot == 9); }
+      mustang_notify(&s, first, 4, now); mustang_notify(&s, tail, sizeof(tail), now); CHECK(s.slot == 3); /* 0x33 opened a different message */
+      now += 1500;
+      mustang_notify(&s, tail, sizeof(tail), now); CHECK(s.slot == 9); }
     { uint8_t zero[] = {0x35, 0, 8, 0x12, 6, 8, 1, 0x2a, 2, 0x20, 1};
-      mustang_notify(&s, zero, sizeof(zero)); CHECK(s.slot == 0); }
+      mustang_notify(&s, zero, sizeof(zero), now); CHECK(s.slot == 0); }
     { uint32_t r = 1; static uint8_t g[260]; int k;
       for (i = 0; i < 300000; ++i) {
         uint16_t len = (uint16_t)(3 + (r >> 8) % 40);
         for (k = 0; k < len; ++k) { r = r * 1664525u + 1013904223u; g[k] = (uint8_t)(r >> 24); }
-        g[0] = 0x35; g[1] = 0; g[2] = (uint8_t)(len - 3); if (i & 1) g[3] = 0x12;
-        mustang_notify(&s, g, len);
-        if (s.slot >= MUSTANG_PRESETS) break;
+        g[0] = (uint8_t)(0x33 + (r >> 9) % 3); now += r >> 22; g[1] = 0; g[2] = (uint8_t)(len - 3); if (i & 1) g[3] = 0x12;
+        mustang_notify(&s, g, len, now);
+        if (s.slot >= MUSTANG_PRESETS || s.rx_used > MUSTANG_BODY_MAX) break;
       }
       CHECK(i == 300000); }
 
+    screen_state();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

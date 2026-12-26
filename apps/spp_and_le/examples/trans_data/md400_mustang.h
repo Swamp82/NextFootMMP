@@ -28,6 +28,11 @@
 #define MUSTANG_BEAT_MS       250 /* the amp needs one at least every 500 ms */
 #define MUSTANG_FRAME_GAP_MS  20
 #define MUSTANG_CONFIRM_MS    600
+#define MUSTANG_NAME_LEN      16
+#define MUSTANG_BODY_MAX      64
+#define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
+#define MUSTANG_READ_TRIES    3
+#define MUSTANG_RX_GAP_MS     1000 /* a reply this late has lost its end */
 #define MUSTANG_FAIL_LIMIT    250 /* pump ticks, about 0.5 s */
 
 /* 90559580-b707-11ee-acb1-7b7e30f1af54 */
@@ -46,7 +51,31 @@ enum {
     MUSTANG_SEND_BEAT,
     MUSTANG_SEND_PRESET,
     MUSTANG_SEND_EFFECT,
+    MUSTANG_SEND_READ,
 };
+
+enum { /* reply parser */
+    MUSTANG_RX_IDLE = 0,
+    MUSTANG_RX_JUNK,
+    MUSTANG_RX_SIZE,
+    MUSTANG_RX_TAG,
+    MUSTANG_RX_SKIP,
+    MUSTANG_RX_LENGTH,
+    MUSTANG_RX_BODY,
+};
+
+/* What the display shows. */
+enum { MUSTANG_LINK_BT_OFF = 0, MUSTANG_LINK_SEARCH, MUSTANG_LINK_READY };
+typedef struct {
+    uint8_t link;
+    uint8_t layout;   /* 0 effects, 1 presets on the footswitches */
+    uint8_t preset;   /* zero-based, or MUSTANG_NONE */
+    uint8_t pending;  /* the amp has not confirmed the preset yet */
+    uint8_t known;    /* bit per effect: state reported */
+    uint8_t on;       /* bit per effect */
+    uint8_t previous; /* preset before this one, or MUSTANG_NONE */
+    char name[MUSTANG_NAME_LEN + 1];
+} mustang_view_t;
 
 typedef struct {
     uint32_t last_tx_ms;
@@ -65,43 +94,91 @@ typedef struct {
     uint8_t data[2];
     uint8_t used;
     uint8_t sysex;
-    uint8_t multi;          /* inside a multi-frame reply */
+    uint8_t previous;       /* preset before the current one */
+    uint8_t effect_known;   /* bit per effect: the amp told us its state */
+    uint8_t read_pending;   /* bit per effect: ask for its state */
+    uint8_t read_tries;
+    uint32_t read_ms;
+    char (*names)[MUSTANG_NAME_LEN]; /* caller's storage for all presets, or 0 */
+    uint32_t rx_ms;
+    uint32_t rx_value;      /* varint being read */
+    uint32_t rx_left;       /* bytes left in the message */
+    uint32_t rx_body_left;  /* bytes left in the current reply */
+    uint8_t rx_shift;
+    uint8_t rx_state;
+    uint8_t rx_kind;
+    uint8_t rx_used;
+    uint8_t name_step;      /* 0 tag, 1 length, 2 text, 3 skip text, 4 skip number */
+    uint8_t name_left;
+    uint8_t name_at;
+    uint8_t name_index;
+    uint8_t rx_body[MUSTANG_BODY_MAX];
 } mustang_t;
+
+static const char *const mustang_nodes[MUSTANG_EFFECTS] = {"stomp", "mod", "delay", "reverb"};
 
 static inline void mustang_reset(mustang_t *s, uint32_t now)
 {
     memset(s, 0, sizeof(*s));
-    s->slot = s->wanted = s->selecting = MUSTANG_NONE;
+    s->slot = s->wanted = s->selecting = s->previous = MUSTANG_NONE;
+    s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
     s->last_beat_ms = now;
     s->last_tx_ms = now - MUSTANG_HELLO_GAP_MS;
 }
 
-/* ---- MIDI in ---- */
+/* ---- controls ---- */
 
-static inline void mustang_step(mustang_t *s, uint8_t forward)
+/* The newest preset asked for, or else the one the amp is on. */
+static inline uint8_t mustang_shown(const mustang_t *s)
 {
-    uint8_t from = s->wanted != MUSTANG_NONE ? s->wanted
-                 : s->selecting != MUSTANG_NONE ? s->selecting : s->slot;
-    if (from >= MUSTANG_PRESETS) return; /* current preset not known yet */
-    s->wanted = (uint8_t)((from + (forward ? 1 : MUSTANG_PRESETS - 1)) % MUSTANG_PRESETS);
-    s->effect_pending = 0;
+    return s->wanted != MUSTANG_NONE ? s->wanted
+         : s->selecting != MUSTANG_NONE ? s->selecting : s->slot;
 }
+
+static inline void mustang_select(mustang_t *s, uint8_t slot)
+{
+    if (slot >= MUSTANG_PRESETS) return;
+    s->wanted = slot;
+    s->effect_pending = 0; /* belonged to the previous preset */
+    s->effect_known = 0;
+    s->read_pending = s->read_tries = 0;
+    s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
+}
+
+static inline void mustang_step(mustang_t *s, int delta)
+{
+    int to = mustang_shown(s);
+    if (to >= MUSTANG_PRESETS) return; /* current preset not known yet */
+    to = (to + delta) % MUSTANG_PRESETS;
+    mustang_select(s, (uint8_t)(to < 0 ? to + MUSTANG_PRESETS : to));
+}
+
+static inline void mustang_effect(mustang_t *s, uint8_t effect, uint8_t on)
+{
+    uint8_t bit = (uint8_t)(1u << effect);
+    s->effect_on = on ? (uint8_t)(s->effect_on | bit) : (uint8_t)(s->effect_on & ~bit);
+    s->effect_known |= bit;
+    s->effect_pending |= bit;
+}
+
+static inline void mustang_toggle(mustang_t *s, uint8_t effect)
+{
+    if (effect < MUSTANG_EFFECTS && mustang_shown(s) < MUSTANG_PRESETS)
+        mustang_effect(s, effect, !((s->effect_on >> effect) & 1));
+}
+
+/* ---- MIDI in ---- */
 
 static inline void mustang_message(mustang_t *s)
 {
     uint8_t kind = s->status & 0xf0, a = s->data[0], b = s->data[1];
     if (kind == 0xc0) {
-        if (a < MUSTANG_PRESETS) {
-            s->wanted = a;
-            s->effect_pending = 0; /* belonged to the previous preset */
-        }
+        mustang_select(s, a);
     } else if (kind == 0xb0) {
         if (a == MUSTANG_CC_NEXT || a == MUSTANG_CC_PREV) {
-            if (b >= 64) mustang_step(s, a == MUSTANG_CC_NEXT);
+            if (b >= 64) mustang_step(s, a == MUSTANG_CC_NEXT ? 1 : -1);
         } else if (a >= MUSTANG_CC_EFFECT && a < MUSTANG_CC_EFFECT + MUSTANG_EFFECTS) {
-            uint8_t bit = (uint8_t)(1u << (a - MUSTANG_CC_EFFECT));
-            s->effect_on = b >= 64 ? (uint8_t)(s->effect_on | bit) : (uint8_t)(s->effect_on & ~bit);
-            s->effect_pending |= bit;
+            mustang_effect(s, (uint8_t)(a - MUSTANG_CC_EFFECT), b >= 64);
         }
     }
 }
@@ -132,18 +209,31 @@ static inline void mustang_midi(mustang_t *s, const uint8_t *in, uint16_t length
 
 static inline uint8_t mustang_effect_packet(uint8_t effect, uint8_t on, uint8_t *out)
 {
-    static const char *const nodes[MUSTANG_EFFECTS] = {"stomp", "mod", "delay", "reverb"};
-    uint8_t name = (uint8_t)strlen(nodes[effect]);
+    uint8_t name = (uint8_t)strlen(mustang_nodes[effect]);
     uint8_t body = (uint8_t)(2 + name + 2 + 6 + 2), n = 0;
     out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 5);
     out[n++] = 0x0a; out[n++] = (uint8_t)(body + 3);   /* toneRequest */
     out[n++] = 0xa2; out[n++] = 0x01; out[n++] = body; /* setParameterRequest */
     out[n++] = 0x0a; out[n++] = name;
-    memcpy(out + n, nodes[effect], name); n = (uint8_t)(n + name);
+    memcpy(out + n, mustang_nodes[effect], name); n = (uint8_t)(n + name);
     out[n++] = 0x12; out[n++] = 6;
     memcpy(out + n, "bypass", 6); n = (uint8_t)(n + 6);
     out[n++] = 0x30; out[n++] = on ? 0 : 1;
     return n;
+}
+
+static inline uint8_t mustang_read_packet(uint8_t effect, uint8_t *out)
+{
+    uint8_t name = (uint8_t)strlen(mustang_nodes[effect]);
+    uint8_t body = (uint8_t)(2 + name + 2 + 6), n = 0;
+    out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 4);
+    out[n++] = 0x0a; out[n++] = (uint8_t)(body + 2);
+    out[n++] = 0x5a; out[n++] = body; /* getParameterRequest */
+    out[n++] = 0x0a; out[n++] = name;
+    memcpy(out + n, mustang_nodes[effect], name); n = (uint8_t)(n + name);
+    out[n++] = 0x12; out[n++] = 6;
+    memcpy(out + n, "bypass", 6);
+    return (uint8_t)(n + 6);
 }
 
 /* Next packet due at `now`, or 0. Call mustang_sent() or mustang_failed() after. */
@@ -175,6 +265,13 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         memcpy(out, beat, sizeof(beat));
         return sizeof(beat);
     }
+    /* One preset at a time: while a knob spins only the newest is sent on. */
+    if (s->selecting != MUSTANG_NONE && now - s->select_ms >= MUSTANG_CONFIRM_MS) {
+        s->selecting = MUSTANG_NONE;
+        s->read_pending = (1u << MUSTANG_EFFECTS) - 1;
+        s->read_tries = 0;
+    }
+    if (s->selecting != MUSTANG_NONE) return 0; /* loading would undo effect changes */
     if (s->wanted != MUSTANG_NONE) {
         static const uint8_t select[8] = {0x35, 0, 6, 0x0a, 0x04, 0x42, 0x02, 0x08};
         s->sending = MUSTANG_SEND_PRESET;
@@ -183,17 +280,25 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         out[8] = s->wanted; /* below 128, so one varint byte */
         return 9;
     }
-    /* Let a new preset finish loading, or it would undo the effect change. */
-    if (s->selecting != MUSTANG_NONE) {
-        if (now - s->select_ms < MUSTANG_CONFIRM_MS) return 0;
-        s->selecting = MUSTANG_NONE;
-    }
     for (i = 0; i < MUSTANG_EFFECTS; ++i) {
         if (s->effect_pending & (1u << i)) {
             uint8_t on = (s->effect_on >> i) & 1;
             s->sending = MUSTANG_SEND_EFFECT;
             s->sending_arg = (uint8_t)(i | (on << 4));
             return mustang_effect_packet(i, on, out);
+        }
+    }
+    if (s->slot < MUSTANG_PRESETS && !s->read_pending &&
+        s->effect_known != (1u << MUSTANG_EFFECTS) - 1 &&
+        s->read_tries < MUSTANG_READ_TRIES && now - s->read_ms >= MUSTANG_READ_MS) {
+        s->read_tries++;
+        s->read_pending = (uint8_t)(~s->effect_known & ((1u << MUSTANG_EFFECTS) - 1));
+    }
+    for (i = 0; i < MUSTANG_EFFECTS; ++i) {
+        if (s->read_pending & (1u << i)) {
+            s->sending = MUSTANG_SEND_READ;
+            s->sending_arg = i;
+            return mustang_read_packet(i, out);
         }
     }
     return 0;
@@ -221,6 +326,10 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
     case MUSTANG_SEND_EFFECT:
         if (((s->effect_on >> (arg & 0x0f)) & 1) == (arg >> 4))
             s->effect_pending &= (uint8_t)~(1u << (arg & 0x0f));
+        break;
+    case MUSTANG_SEND_READ:
+        s->read_pending &= (uint8_t)~(1u << arg);
+        s->read_ms = now;
         break;
     default:
         break;
@@ -273,33 +382,186 @@ static inline uint8_t mustang_field(const uint8_t *p, uint16_t end, uint16_t *at
     return 1;
 }
 
-/* One notification. Tracks the selected preset, also when it is changed on the
- * amp itself. That status is a single frame; longer replies are skipped. */
-static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t length)
+static inline uint8_t mustang_equals(const uint8_t *p, uint32_t length, const char *text)
 {
-    uint16_t at = 3, body;
-    uint32_t number, value;
-    if (length < 3 || p[0] < 0x33 || p[0] > 0x35 || p[1]) return;
-    if (p[0] != 0x35) { s->multi = 1; return; }
-    if (s->multi) { s->multi = 0; return; }
-    if (p[2] != length - 3) return;
-    while (mustang_field(p, length, &at, &number, &body, &value)) {
-        uint16_t status_at = body, status_end = (uint16_t)(body + value);
-        if (number != 2 || !body) continue;
-        while (mustang_field(p, status_end, &status_at, &number, &body, &value)) {
-            uint16_t in = body, in_end = (uint16_t)(body + value);
-            uint32_t slot = 0, loaded = 0; /* protobuf leaves out zeros */
-            if (number != 5 || !body) continue;
-            while (mustang_field(p, in_end, &in, &number, &body, &value)) {
-                if (body) continue;
-                if (number == 1) slot = value;
-                else if (number == 4) loaded = value;
-            }
-            if (loaded == 1 && slot < MUSTANG_PRESETS) {
-                s->slot = (uint8_t)slot;
-                if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
-            }
-        }
+    return length == strlen(text) && !memcmp(p, text, length);
+}
+
+static inline char mustang_printable(uint8_t c) { return c >= 0x20 && c < 0x7f ? (char)c : '?'; }
+
+/* A short reply that is now complete in rx_body. */
+static inline void mustang_reply(mustang_t *s)
+{
+    const uint8_t *p = s->rx_body;
+    uint16_t at = 0, end = s->rx_used, body, text[2] = {0, 0};
+    uint32_t number, value, size[2] = {0, 0}, first = 0, loaded = 0, flag = 0;
+    uint8_t i;
+
+    while (mustang_field(p, end, &at, &number, &body, &value)) {
+        if (body && (number == 1 || number == 2)) { text[number - 1] = body; size[number - 1] = value; }
+        else if (number == 1) first = value; /* protobuf leaves out zeros */
+        else if (number == 4 && !body) loaded = value;
+        else if (number == 6 && !body) flag = value;
     }
+    if (s->rx_kind == 5) { /* current preset, also when changed on the amp itself */
+        uint8_t keep = s->effect_pending;
+        if (loaded != 1 || first >= MUSTANG_PRESETS) return;
+        if (s->slot == first && s->selecting != first) return;
+        if (s->slot != first) s->previous = s->slot;
+        s->slot = (uint8_t)first;
+        if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
+        s->effect_known &= keep;
+        s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
+        s->read_pending = (1u << MUSTANG_EFFECTS) - 1;
+        s->read_tries = 0;
+    } else if (s->rx_kind == 9) { /* a parameter: asked for, set, or turned on the amp */
+        if (!mustang_equals(p + text[1], size[1], "bypass")) return;
+        for (i = 0; i < MUSTANG_EFFECTS; ++i) {
+            uint8_t bit = (uint8_t)(1u << i);
+            if (!mustang_equals(p + text[0], size[0], mustang_nodes[i])) continue;
+            /* Not while a change of our own, or another preset, is on its way. */
+            if ((s->effect_pending & bit) || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+            s->effect_known |= bit;
+            s->effect_on = flag ? (uint8_t)(s->effect_on & ~bit) : (uint8_t)(s->effect_on | bit);
+        }
+    } else if (s->rx_kind == 13 && s->names && first < MUSTANG_PRESETS && size[1]) { /* saved */
+        char *name = s->names[first];
+        memset(name, 0, MUSTANG_NAME_LEN);
+        for (i = 0; i < size[1] && i < MUSTANG_NAME_LEN; ++i) name[i] = mustang_printable(p[text[1] + i]);
+    }
+}
+
+/* The list of names is about 2 KB, so it is stored byte by byte as it arrives. */
+static inline void mustang_name_byte(mustang_t *s, uint8_t b)
+{
+    switch (s->name_step) {
+    case 0:
+        s->name_step = b == 0x0a ? 1 : (b & 7) == 0 ? 4 : 5;
+        break;
+    case 1:
+        if (b & 0x80) { s->name_step = 5; break; } /* no name is that long */
+        s->name_left = b;
+        s->name_at = 0;
+        if (s->names && s->name_index < MUSTANG_PRESETS) memset(s->names[s->name_index], 0, MUSTANG_NAME_LEN);
+        if (b) s->name_step = 2;
+        else { s->name_step = 0; s->name_index++; }
+        break;
+    case 2:
+        if (s->names && s->name_index < MUSTANG_PRESETS && s->name_at < MUSTANG_NAME_LEN)
+            s->names[s->name_index][s->name_at++] = mustang_printable(b);
+        if (!--s->name_left) {
+            s->name_step = 0;
+            if (s->name_index < MUSTANG_PRESETS) s->name_index++;
+        }
+        break;
+    case 4:
+        if (!(b & 0x80)) s->name_step = 0;
+        break;
+    default: /* not understood: ignore the rest of this reply */
+        break;
+    }
+}
+
+/* Returns 1 when a varint in rx_value is complete. */
+static inline uint8_t mustang_rx_varint(mustang_t *s, uint8_t b)
+{
+    if (s->rx_shift < 32) s->rx_value |= (uint32_t)(b & 0x7f) << s->rx_shift;
+    if (b & 0x80) {
+        s->rx_shift = (uint8_t)(s->rx_shift + 7);
+        if (s->rx_shift > 63) s->rx_state = MUSTANG_RX_JUNK;
+        return 0;
+    }
+    s->rx_shift = 0;
+    return 1;
+}
+
+static inline void mustang_rx_body(mustang_t *s, uint32_t length)
+{
+    s->rx_body_left = length;
+    s->rx_used = 0;
+    s->name_step = s->name_index = 0;
+    if (length > s->rx_left) { s->rx_state = MUSTANG_RX_JUNK; return; }
+    s->rx_state = length ? MUSTANG_RX_BODY : MUSTANG_RX_TAG;
+}
+
+static inline void mustang_rx_byte(mustang_t *s, uint8_t b)
+{
+    if (s->rx_state > MUSTANG_RX_SIZE) s->rx_left--;
+    switch (s->rx_state) {
+    case MUSTANG_RX_IDLE:
+        s->rx_state = b == 0x12 ? MUSTANG_RX_SIZE : MUSTANG_RX_JUNK;
+        s->rx_value = 0;
+        s->rx_shift = 0;
+        return;
+    case MUSTANG_RX_SIZE:
+        if (!mustang_rx_varint(s, b)) return;
+        s->rx_left = s->rx_value;
+        s->rx_state = MUSTANG_RX_TAG;
+        break;
+    case MUSTANG_RX_TAG:
+        if (!mustang_rx_varint(s, b)) break;
+        s->rx_kind = (uint8_t)((s->rx_value >> 3) > 255 ? 0 : s->rx_value >> 3);
+        switch (s->rx_value & 7) {
+        case 0: s->rx_state = MUSTANG_RX_SKIP; break;
+        case 1: s->rx_kind = 0; mustang_rx_body(s, 8); break;
+        case 2: s->rx_state = MUSTANG_RX_LENGTH; break;
+        case 5: s->rx_kind = 0; mustang_rx_body(s, 4); break;
+        default: s->rx_state = MUSTANG_RX_JUNK; break;
+        }
+        break;
+    case MUSTANG_RX_SKIP:
+        if (!(b & 0x80)) s->rx_state = MUSTANG_RX_TAG;
+        break;
+    case MUSTANG_RX_LENGTH:
+        if (mustang_rx_varint(s, b)) mustang_rx_body(s, s->rx_value);
+        break;
+    case MUSTANG_RX_BODY:
+        if (s->rx_kind == 12) mustang_name_byte(s, b);
+        else if (s->rx_used < MUSTANG_BODY_MAX) s->rx_body[s->rx_used++] = b;
+        else s->rx_kind = 0; /* long replies, such as whole presets, are not needed */
+        if (!--s->rx_body_left) {
+            mustang_reply(s);
+            s->rx_state = MUSTANG_RX_TAG;
+        }
+        break;
+    default:
+        return;
+    }
+    if (s->rx_state == MUSTANG_RX_TAG && !s->rx_shift) s->rx_value = 0;
+    if (s->rx_state == MUSTANG_RX_LENGTH && !s->rx_shift) s->rx_value = 0;
+    if (s->rx_state > MUSTANG_RX_SIZE && !s->rx_left) s->rx_state = MUSTANG_RX_IDLE;
+}
+
+/* One notification: 0x33 starts a long message, 0x34 continues it, 0x35 ends it
+ * or is a whole short one. The amp may mark a middle part as the last, so the
+ * length inside the message decides when it is complete. */
+static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t length, uint32_t now)
+{
+    uint16_t i;
+    if (length < 3 || p[0] < 0x33 || p[0] > 0x35 || p[1] || p[2] != length - 3) {
+        s->rx_state = MUSTANG_RX_JUNK;
+        return;
+    }
+    if (p[0] == 0x33 || now - s->rx_ms > MUSTANG_RX_GAP_MS) s->rx_state = MUSTANG_RX_IDLE;
+    s->rx_ms = now;
+    if (p[0] == 0x34 && s->rx_state == MUSTANG_RX_IDLE) s->rx_state = MUSTANG_RX_JUNK;
+    for (i = 3; i < length && s->rx_state != MUSTANG_RX_JUNK; ++i) {
+        mustang_rx_byte(s, p[i]);
+        if (s->rx_state == MUSTANG_RX_IDLE) break;
+    }
+    if (p[0] == 0x35 && s->rx_state == MUSTANG_RX_JUNK) s->rx_state = MUSTANG_RX_IDLE;
+}
+
+/* ---- to the display ---- */
+
+static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
+{
+    v->preset = mustang_shown(s);
+    v->pending = s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE;
+    v->known = s->effect_known;
+    v->on = s->effect_on;
+    v->previous = s->previous;
+    memset(v->name, 0, sizeof(v->name));
+    if (s->names && v->preset < MUSTANG_PRESETS) memcpy(v->name, s->names[v->preset], MUSTANG_NAME_LEN);
 }
 #endif

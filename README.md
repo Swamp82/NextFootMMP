@@ -8,37 +8,36 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 > **Experimental.** The amp messages are tested on a PC against documented bytes.
 > The firmware has not been confirmed on a real pedal and amp yet.
 
+![The pedal's screen: preset 1, Driven Deluxe, with a tile for each effect](site/screen-effects.png)
+
 ## Use it
 
 1. Close Fender Tone everywhere. The amp accepts one Bluetooth connection.
-2. Turn on the amp, then the pedal, with Bluetooth enabled on the pedal.
-3. The pedal alternates between waiting for a phone (5 s) and looking for an amp (3 s).
-   The BT icon turns solid once it is connected.
+2. Turn on the amp, then the pedal. It starts in Mustang mode and looks for the amp;
+   the preset number and name appear once it is connected.
 
-Assign these to your footswitches on the pedal or in your usual Nexfoot editor.
-Any MIDI channel works.
+| Control | Effects layout | Presets layout |
+| --- | --- | --- |
+| Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
+| Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
+| Knob 1 | browse presets | browse presets |
+| EDIT | go to presets | go to effects |
+| EDIT twice | normal Nexfoot screens | normal Nexfoot screens |
 
-| Pedal sends | Amp does |
-| --- | --- |
-| Program Change 0 to 99 | selects preset 1 to 100 |
-| CC 102, value 64 or more | next preset |
-| CC 103, value 64 or more | previous preset |
-| CC 104 | stomp on (64 or more) / off |
-| CC 105 | modulation on / off |
-| CC 106 | delay on / off |
-| CC 107 | reverb on / off |
+The normal screens hold the pedal's settings. Return to Mustang mode by switching the pedal
+off and on, or by pressing EDIT twice until it comes round again.
+Nothing is saved to the amp. The effect tiles show what the amp reports, or `--` if it doesn't.
 
-Use a **toggle** for CC 104 to 107, and a **momentary** or **pulse** press for CC 102 and 103.
-Effect changes are live only; nothing is saved to the amp. After a preset change the
-toggle on the pedal may not match the new preset until you press it.
-
-All other Nexfoot features, including USB and Bluetooth MIDI, are unchanged.
+On the normal screens, and with the amp connected, MIDI on any channel also controls it:
+Program Change 0 to 99 selects preset 1 to 100, CC 102 and 103 step to the next and previous
+preset, and CC 104 to 107 switch stomp, mod, delay and reverb (64 or more is on).
 
 ## How it works
 
 `apps/spp_and_le/examples/trans_data/md400_mustang.h` holds the amp protocol. It is
 hooked into the Bluetooth client in `ble_trans_search.c` and the MIDI pump in `ble_trans.c`.
-Test it on a PC:
+`md400_mustang_view.h` draws the screen, and
+`tools/preview_mustang.py` renders that same code to PNG files. Test the protocol on a PC:
 
 ```sh
 cc -Wall -Wextra -fsanitize=address,undefined tests/test_mustang.c -o test_mustang && ./test_mustang

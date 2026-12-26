@@ -82,6 +82,7 @@ static u16 trans_mustang_response_handle;
 static att_op_type_e trans_mustang_write_op;
 static volatile u8 trans_mustang_ready;
 static mustang_t trans_mustang;
+static char (*trans_mustang_name_store)[MUSTANG_NAME_LEN];
 
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
@@ -384,7 +385,8 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
         case GATT_EVENT_NOTIFICATION://notify
             if (trans_mustang_response_handle && report_data->value_handle == trans_mustang_response_handle) {
                 local_irq_disable();
-                mustang_notify(&trans_mustang, report_data->blob, report_data->blob_length);
+                mustang_notify(&trans_mustang, report_data->blob, report_data->blob_length,
+                               sys_timer_get_ms());
                 local_irq_enable();
                 break;
             }
@@ -527,6 +529,7 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
             (trans_client_conn_handle == little_endian_read_16(packet, 0)) &&
             trans_mustang_request_handle && trans_mustang_response_handle) {
             mustang_reset(&trans_mustang, sys_timer_get_ms());
+            trans_mustang.names = trans_mustang_name_store;
             trans_mustang_ready = 1;
             printf("[MUSTANG] amp ready\r\n");
             break;
@@ -679,6 +682,48 @@ void trans_mustang_midi(const u8 *data, u16 len)
 {
     local_irq_disable();
     mustang_midi(&trans_mustang, data, len);
+    local_irq_enable();
+}
+
+/* Set while the Mustang screen owns the buffer. Restarts the link's startup
+ * messages, because one of them asks for the names. */
+void trans_mustang_names(char *names)
+{
+    local_irq_disable();
+    trans_mustang_name_store = (char (*)[MUSTANG_NAME_LEN])names;
+    if (trans_mustang_ready) {
+        mustang_reset(&trans_mustang, sys_timer_get_ms());
+    }
+    trans_mustang.names = trans_mustang_name_store;
+    local_irq_enable();
+}
+
+void trans_mustang_view(mustang_view_t *view)
+{
+    local_irq_disable();
+    mustang_view(&trans_mustang, view);
+    view->link = trans_mustang_ready ? MUSTANG_LINK_READY : MUSTANG_LINK_SEARCH;
+    local_irq_enable();
+}
+
+void trans_mustang_toggle(u8 effect)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_toggle(&trans_mustang, effect);
+    local_irq_enable();
+}
+
+void trans_mustang_step(int delta)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_step(&trans_mustang, delta);
+    local_irq_enable();
+}
+
+void trans_mustang_last(void)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_select(&trans_mustang, trans_mustang.previous);
     local_irq_enable();
 }
 
