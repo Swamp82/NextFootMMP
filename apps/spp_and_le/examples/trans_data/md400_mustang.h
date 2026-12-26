@@ -23,8 +23,10 @@
 #define MUSTANG_CC_PREV       103
 #define MUSTANG_CC_EFFECT     104
 #define MUSTANG_EFFECTS       4
-#define MUSTANG_DIALS         2    /* gain, volume */
-#define MUSTANG_DIAL_EQ       2    /* the knob after those: the amp's EQ buttons */
+#define MUSTANG_DIALS         6    /* gain, volume, bass, middle, treble, reverb level */
+#define MUSTANG_DIAL_TONE     2    /* the first of the second knob page */
+#define MUSTANG_DIAL_REVERB   5
+#define MUSTANG_DIAL_EQ       MUSTANG_DIALS /* not a dial: the amp's EQ buttons */
 #define MUSTANG_EQS           9
 #define MUSTANG_EQ_SETTLE_MS  150  /* send only where the knob stops */
 #define MUSTANG_EQ_CHECK_MS   800  /* no answer by then: ask */
@@ -88,15 +90,17 @@ enum { /* reply parser */
 enum { MUSTANG_LINK_BT_OFF = 0, MUSTANG_LINK_SEARCH, MUSTANG_LINK_READY };
 typedef struct {
     uint8_t link;
-    uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo */
+    uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
     uint8_t on;       /* bit per effect */
     uint8_t previous; /* preset before this one, or MUSTANG_NONE */
-    uint8_t dial;       /* knob to show instead of the name: 1..3, or 0 */
+    uint8_t dial;       /* knob to show instead of the name: 1 gain, 2 volume, 3 EQ, or 0 */
     uint8_t dial_known;
-    int16_t dials[MUSTANG_DIALS]; /* gain: hundredths; volume: tenths of a dB */
+    uint8_t dial_none;  /* bit per dial: asked, but this preset has no such setting */
+    uint8_t reverb_db;
+    int16_t dials[MUSTANG_DIALS]; /* hundredths; volume, and reverb if reverb_db: tenths of a dB */
     uint8_t eq;         /* zero-based, or MUSTANG_NONE */
     uint8_t tap_lit;    /* tile for the last tap, or MUSTANG_NONE */
     uint8_t tap_none;   /* this preset has no delay to set */
@@ -123,10 +127,11 @@ typedef struct {
     uint8_t sysex;
     uint8_t previous;       /* preset before the current one */
     uint8_t effect_known;   /* bit per effect: the amp told us its state */
-    uint8_t read_pending;   /* bit per effect, then per dial: ask for its state */
+    uint16_t read_pending;  /* bit per effect, then per dial: ask for its state */
     uint8_t dial_known;     /* bit per dial */
     uint8_t dial_pending;
     uint8_t dial_check;
+    uint8_t reverb_db;      /* this reverb stores its level in dB, not 0 to 1 */
     int16_t dials[MUSTANG_DIALS];
     uint32_t dial_ms;
     uint8_t eq;             /* for every preset; MUSTANG_NONE until reported */
@@ -164,15 +169,17 @@ typedef struct {
     uint8_t rx_body[MUSTANG_BODY_MAX];
 } mustang_t;
 
-static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp"};
+static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp",
+                                                         "amp", "amp", "amp", "reverb"};
 static const char *const mustang_params[MUSTANG_ITEMS] = {"bypass", "bypass", "bypass", "bypass",
-                                                          "gain", "volume"};
+                                                          "gain", "volume", "bass", "mid", "treb", "wetlvl"};
 static const char *const mustang_times[MUSTANG_TIMES] = {"delaytime", "dlytime", "time"};
 /* Units per 1.0 as the amp stores it, step per click, and limits. */
-static const int16_t mustang_dial_scale[MUSTANG_DIALS] = {100, 10};
-static const int16_t mustang_dial_step[MUSTANG_DIALS] = {2, 5};
-static const int16_t mustang_dial_min[MUSTANG_DIALS] = {0, -400};
-static const int16_t mustang_dial_max[MUSTANG_DIALS] = {100, MUSTANG_VOLUME_MAX};
+static const int16_t mustang_dial_scale[MUSTANG_DIALS] = {100, 10, 100, 100, 100, 100};
+static const int16_t mustang_dial_step[MUSTANG_DIALS] = {2, 5, 2, 2, 2, 2};
+static const int16_t mustang_dial_min[MUSTANG_DIALS] = {0, -400, 0, 0, 0, 0};
+static const int16_t mustang_dial_max[MUSTANG_DIALS] = {100, MUSTANG_VOLUME_MAX, 100, 100, 100, 100};
+#define MUSTANG_REVERB_DB_MIN (-300) /* the modulated hall: -30 to 0 dB */
 
 static inline void mustang_reset(mustang_t *s, uint32_t now)
 {
@@ -263,8 +270,8 @@ static inline void mustang_toggle(mustang_t *s, uint8_t effect)
  * so a turn always starts from the sound that is playing. */
 static inline void mustang_dial(mustang_t *s, uint8_t dial, int clicks)
 {
-    uint8_t bit;
-    int to, top;
+    uint8_t bit, db;
+    int to, top, low;
     if (dial == MUSTANG_DIAL_EQ) { /* one setting per click, however fast */
         s->eq_turned = 1;
         if (s->eq >= MUSTANG_EQS) { s->eq_check = 1; return; } /* ask again */
@@ -278,10 +285,13 @@ static inline void mustang_dial(mustang_t *s, uint8_t dial, int clicks)
     bit = (uint8_t)(1u << dial);
     if (!(s->dial_known & bit) || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
     if (dial == 1 && clicks > 2) clicks = 2; /* at most 1 dB louder at a time */
-    top = mustang_dial_max[dial] > s->dials[dial] ? mustang_dial_max[dial] : s->dials[dial];
-    to = s->dials[dial] + clicks * mustang_dial_step[dial];
+    db = dial == MUSTANG_DIAL_REVERB && s->reverb_db;
+    top = db ? 0 : mustang_dial_max[dial];
+    low = db ? MUSTANG_REVERB_DB_MIN : mustang_dial_min[dial];
+    if (s->dials[dial] > top) top = s->dials[dial];
+    to = s->dials[dial] + clicks * (db ? 5 : mustang_dial_step[dial]);
     if (to > top) to = top;
-    if (to < mustang_dial_min[dial]) to = mustang_dial_min[dial];
+    if (to < low) to = low;
     if (to == s->dials[dial]) return;
     s->dials[dial] = (int16_t)to;
     s->dial_pending |= bit;
@@ -405,10 +415,15 @@ static inline uint8_t mustang_set_packet(const char *node, const char *param, ui
     return n;
 }
 
-static inline uint8_t mustang_dial_packet(uint8_t dial, int value, uint8_t *out)
+static inline uint32_t mustang_dial_unit(const mustang_t *s, uint8_t dial)
 {
-    return mustang_set_packet("amp", mustang_params[MUSTANG_EFFECTS + dial],
-                              mustang_float(value, (uint32_t)mustang_dial_scale[dial]), out);
+    return dial == MUSTANG_DIAL_REVERB && s->reverb_db ? 10 : (uint32_t)mustang_dial_scale[dial];
+}
+
+static inline uint8_t mustang_dial_packet(const mustang_t *s, uint8_t dial, uint8_t *out)
+{
+    return mustang_set_packet(mustang_nodes[MUSTANG_EFFECTS + dial], mustang_params[MUSTANG_EFFECTS + dial],
+                              mustang_float(s->dials[dial], mustang_dial_unit(s, dial)), out);
 }
 
 static inline uint8_t mustang_ask_packet(const char *node, const char *what, uint8_t *out)
@@ -492,7 +507,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
                 s->sending = MUSTANG_SEND_DIAL;
                 s->sending_arg = i;
                 s->dial_pending &= (uint8_t)~(1u << i); /* a turn from now on sets it again */
-                return mustang_dial_packet(i, s->dials[i], out);
+                return mustang_dial_packet(s, i, out);
             }
         }
     }
@@ -524,14 +539,14 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         return hello[5][0];
     }
     if (s->dial_check && !s->dial_pending && now - s->dial_ms >= MUSTANG_DIAL_CHECK_MS) {
-        s->read_pending |= (uint8_t)(s->dial_check << MUSTANG_EFFECTS);
+        s->read_pending |= (uint16_t)(s->dial_check << MUSTANG_EFFECTS);
         s->dial_check = 0;
     }
     if (s->slot < MUSTANG_PRESETS && !s->read_pending && !s->dial_check &&
         (s->effect_known | s->dial_known << MUSTANG_EFFECTS) != MUSTANG_ALL &&
         s->read_tries < MUSTANG_READ_TRIES && now - s->read_ms >= MUSTANG_READ_MS) {
         s->read_tries++;
-        s->read_pending = (uint8_t)(~(s->effect_known | s->dial_known << MUSTANG_EFFECTS) & MUSTANG_ALL);
+        s->read_pending = (uint16_t)(~(s->effect_known | s->dial_known << MUSTANG_EFFECTS) & MUSTANG_ALL);
     }
     for (i = 0; i < MUSTANG_ITEMS; ++i) {
         if (s->read_pending & (1u << i)) {
@@ -567,7 +582,7 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
             s->effect_pending &= (uint8_t)~(1u << (arg & 0x0f));
         break;
     case MUSTANG_SEND_READ:
-        s->read_pending &= (uint8_t)~(1u << arg);
+        s->read_pending &= (uint16_t)~(1u << arg);
         s->read_ms = now;
         break;
     case MUSTANG_SEND_DELAY_READ:
@@ -672,6 +687,7 @@ static inline void mustang_reply(mustang_t *s)
         if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
         s->effect_known &= keep;
         s->dial_known = s->dial_pending = s->dial_check = 0;
+        s->reverb_db = 0;
         mustang_tap_forget(s);
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
         s->read_pending = MUSTANG_ALL;
@@ -679,13 +695,14 @@ static inline void mustang_reply(mustang_t *s)
     } else if (s->rx_kind == 9) { /* a parameter: asked for, set, or turned on the amp */
         for (i = 0; i < MUSTANG_DIALS; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
-            if (!mustang_equals(p + text[0], size[0], "amp") ||
+            if (!mustang_equals(p + text[0], size[0], mustang_nodes[MUSTANG_EFFECTS + i]) ||
                 !mustang_equals(p + text[1], size[1], mustang_params[MUSTANG_EFFECTS + i])) continue;
             /* While a knob turns, answers lag behind it; the read afterwards counts. */
             if (((s->dial_pending | s->dial_check) & bit) || s->sending == MUSTANG_SEND_DIAL ||
                 s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
             s->dial_known |= bit;
-            s->dials[i] = (int16_t)mustang_scaled(number32, (uint32_t)mustang_dial_scale[i]);
+            if (i == MUSTANG_DIAL_REVERB && number32 >> 31) s->reverb_db = 1; /* only dB goes below 0 */
+            s->dials[i] = (int16_t)mustang_scaled(number32, mustang_dial_unit(s, i));
             return;
         }
         for (i = 0; i < MUSTANG_TIMES; ++i) {
@@ -854,6 +871,9 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->previous = s->previous;
     v->dial = 0;
     v->dial_known = s->dial_known;
+    v->dial_none = s->read_tries >= MUSTANG_READ_TRIES && !s->read_pending ?
+                   (uint8_t)(~s->dial_known & ((1u << MUSTANG_DIALS) - 1)) : 0;
+    v->reverb_db = s->reverb_db;
     memcpy(v->dials, s->dials, sizeof(v->dials));
     v->eq = s->eq;
     v->tap_lit = s->tap_lit;

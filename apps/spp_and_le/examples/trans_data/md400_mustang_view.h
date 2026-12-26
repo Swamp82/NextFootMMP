@@ -96,31 +96,37 @@ static void mv_number(const mustang_view_t *v, uint8_t clear)
               v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
 }
 
+/* Tenths as "6.5" or "-25.0"; returns the length, at most 5. */
+static uint8_t mv_tenths(char *to, int value)
+{
+    uint8_t n = 0;
+    if (value < 0) { to[n++] = '-'; value = -value; }
+    if (value > 999) value = 999;
+    if (value >= 100) to[n++] = (char)('0' + value / 100);
+    to[n++] = (char)('0' + value / 10 % 10);
+    to[n++] = '.';
+    to[n++] = (char)('0' + value % 10);
+    return n;
+}
+
 /* "6.5" for gain (0 to 10), "-25.0 dB" for volume, "EQ 6" and its name. */
 static void mv_dial(const mustang_view_t *v, char line[2][9])
 {
-    static const char *const names[MUSTANG_DIALS] = {"GAIN    ", "VOLUME  "};
+    static const char *const names[2] = {"GAIN    ", "VOLUME  "};
     static const char *const eqs[MUSTANG_EQS] = {"FLAT    ", "BRIGHT-1", "BRIGHT-2", "LOW -1  ", "LOW -2  ",
                                                  "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
-    uint8_t i = (uint8_t)(v->dial - 1), n = 0, k;
-    int value;
+    uint8_t i = (uint8_t)(v->dial - 1), n, k;
     memcpy(line[1], "--      ", 9);
-    if (i >= MUSTANG_DIALS) {
+    if (i >= 2) {
         memcpy(line[0], "EQ      ", 9);
         if (v->eq >= MUSTANG_EQS) return;
         line[0][3] = (char)('1' + v->eq);
         memcpy(line[1], eqs[v->eq], 9);
         return;
     }
-    value = v->dials[i];
     memcpy(line[0], names[i], 9);
     if (!(v->dial_known & (1u << i))) return;
-    if (value < 0) { line[1][n++] = '-'; value = -value; }
-    if (value > 999) value = 999;
-    if (value >= 100) line[1][n++] = (char)('0' + value / 100);
-    line[1][n++] = (char)('0' + value / 10 % 10);
-    line[1][n++] = '.';
-    line[1][n++] = (char)('0' + value % 10);
+    n = mv_tenths(line[1], v->dials[i]);
     for (k = n; k < 8; ++k) line[1][k] = ' ';
     if (i == 1) memcpy(line[1] + n, n <= 5 ? " dB" : "dB", n <= 5 ? 3 : 2);
 }
@@ -162,6 +168,29 @@ static void mv_name(const mustang_view_t *v)
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
 }
 
+/* A tone knob's value and bar, drawn over the old ones so turning doesn't flicker. */
+static void mv_tone(const mustang_view_t *v, uint8_t i)
+{
+    uint16_t x = (uint16_t)(i * 80 + 3), full = MV_TILE_W - 16, bar = 0;
+    uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i), bit = (uint8_t)(1u << dial), n = 2, at;
+    char number[5], text[6] = "     ";
+    int value = v->dials[dial];
+    if (v->dial_known & bit) {
+        n = mv_tenths(number, value);
+        if (dial == MUSTANG_DIAL_REVERB && v->reverb_db) value = (value - MUSTANG_REVERB_DB_MIN) / 3;
+        bar = (uint16_t)(value <= 0 ? 0 : value >= 100 ? full : value * full / 100);
+    } else if (v->dial_none & bit) {
+        n = 3; memcpy(number, "N/A", 3);
+    } else memcpy(number, "--", 2);
+    at = (uint8_t)((5 - n) / 2);
+    memcpy(text + at, number, n);
+    /* An even length sits half a cell left of the middle. */
+    MV_TEXT(x + (MV_TILE_W - 58) / 2, MV_TILE_Y + 27, text, 5, 2,
+            v->dial_known & bit ? MV_WHITE : MV_DARK, MV_BLACK);
+    if (bar) MV_FILL(x + 8, MV_TILE_Y + 46, bar, 4, mv_colors[i]);
+    if (bar < full) MV_FILL(x + 8 + bar, MV_TILE_Y + 46, full - bar, 4, MV_DARK);
+}
+
 static void mv_tile(const mustang_view_t *v, uint8_t i)
 {
     static const char *const effects[4] = {"STOMP", "MOD", "DELAY", "REVERB"};
@@ -176,6 +205,14 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
         if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, mv_colors[2]);
         mv_center(x, MV_TILE_W, MV_TILE_Y + 21, "TAP", 2, ink, fill);
+        return;
+    }
+    if (v->layout == 3) {
+        static const char *const tones[4] = {"BASS", "MIDDLE", "TREBLE", "REVERB"};
+        MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, MV_BLACK);
+        mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, mv_colors[i]);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 7, tones[i], 2, mv_colors[i], MV_BLACK);
+        mv_tone(v, i);
         return;
     }
     if (v->layout) {
@@ -271,7 +308,11 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     } else {
         for (i = 0; i < 4; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
-            if (link || tap || d->v.layout != v->layout ||
+            if (!link && v->layout == 3 && d->v.layout == 3) {
+                uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i);
+                if (d->v.dials[dial] != v->dials[dial] || d->v.reverb_db != v->reverb_db ||
+                    (((d->v.dial_known ^ v->dial_known) | (d->v.dial_none ^ v->dial_none)) >> dial & 1)) mv_tone(v, i);
+            } else if (link || tap || d->v.layout != v->layout ||
                 (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
                  v->layout ? (i == 2 && d->v.previous != v->previous)
                            : (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit)))

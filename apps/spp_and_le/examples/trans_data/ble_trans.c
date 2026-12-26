@@ -3090,6 +3090,7 @@ static u8 md400_mustang_leds;
 static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
+static u8 md400_mustang_tone;     /* knobs 1-4 are bass, middle, treble, reverb level */
 static u8 md400_mustang_tapping;  /* every switch taps the tempo */
 static u32 md400_mustang_tap_ms;
 #define MD400_MUSTANG_TAP_SHOW_MS  5000
@@ -7489,6 +7490,7 @@ static void md400_daw_timer_tick(void *priv)
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
  * Knobs 2, 3: gain and volume of the current sound, not saved.
  * Knob 4: the amp's own EQ setting, for every preset.
+ * Hold switch 4: knobs become bass, middle, treble and reverb level; again to go back.
  * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
 u8 md400_mustang_mode(void)
 {
@@ -7513,6 +7515,7 @@ static void md400_mustang_enter(void)
     md400_mustang_layout = 0;
     md400_mustang_leds = 0;
     md400_mustang_knob = 0;
+    md400_mustang_tone = 0;
     md400_mustang_tapping = 0;
     md400_daw_reset_gestures();
     for (i = 0; i < MD400_ENCODER_COUNT; i++) {
@@ -7562,6 +7565,13 @@ static void md400_mustang_gesture(u8 event, u8 control)
         }
         return;
     }
+    if ((event == MD400_EVENT_ENCODER_LONG) && (control == 4)) {
+        if (md400_mustang_tone || trans_mustang_is_ready()) {
+            md400_mustang_tone ^= 1;
+            md400_mustang_knob = 0;
+        }
+        return;
+    }
     if (event == MD400_EVENT_COMBO_SHORT) {
         if (control == 0x03) {
             trans_mustang_step(-1);
@@ -7573,7 +7583,7 @@ static void md400_mustang_gesture(u8 event, u8 control)
     if ((event != MD400_EVENT_ENCODER_SHORT) || (control < 1) || (control > MD400_ENCODER_COUNT)) {
         return;
     }
-    if (!md400_mustang_layout) {
+    if (!md400_mustang_layout || md400_mustang_tone) {
         trans_mustang_toggle(control - 1);
     } else if (control == 1) {
         trans_mustang_step(-1);
@@ -7604,11 +7614,14 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_ms32_set_encoder_value(encoder, 64);
         md400_daw_enc_prev[index] = 64;
     }
-    if (encoder == 1) {
+    if (md400_mustang_tone && !md400_mustang_tapping) {
+        md400_mustang_knob = 0;
+        trans_mustang_dial(MUSTANG_DIAL_TONE + index, delta);
+    } else if (encoder == 1) {
         md400_mustang_knob = 0;
         trans_mustang_step(delta);
     } else {
-        trans_mustang_dial(encoder - 2, delta);
+        trans_mustang_dial((encoder == 4) ? MUSTANG_DIAL_EQ : (encoder - 2), delta);
         md400_mustang_knob_ms = sys_timer_get_ms();
         md400_mustang_knob = encoder - 1;
     }
@@ -7625,6 +7638,8 @@ static u8 md400_mustang_edit_key(u8 event)
                 md400_bt_set_user_enable(1);
             } else if (md400_mustang_tapping) {
                 md400_mustang_tap_set(0);
+            } else if (md400_mustang_tone) {
+                md400_mustang_tone = 0;
             } else {
                 md400_mustang_layout ^= 1;
             }
@@ -7652,7 +7667,7 @@ void md400_mustang_view_get(mustang_view_t *view)
         ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
         md400_mustang_tap_set(0);
     }
-    view->layout = md400_mustang_tapping ? 2 : md400_mustang_layout;
+    view->layout = md400_mustang_tapping ? 2 : md400_mustang_tone ? 3 : md400_mustang_layout;
     if (md400_mustang_knob &&
         ((u32)(sys_timer_get_ms() - md400_mustang_knob_ms) >= MD400_MUSTANG_KNOB_SHOW_MS)) {
         md400_mustang_knob = 0;
@@ -7661,7 +7676,7 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (!md400_bt_user_enable_load()) {
         view->link = MUSTANG_LINK_BT_OFF;
     }
-    leds = ((view->link == MUSTANG_LINK_READY) && !view->layout) ?
+    leds = ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) ?
            (view->on & view->known) : 0;
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;

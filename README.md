@@ -23,6 +23,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
 | Hold switch 3 | tap tempo | tap tempo |
+| Hold switch 4 | tone knobs | tone knobs |
 | Knob 1 | browse presets | browse presets |
 | Knobs 2, 3 | gain, volume | gain, volume |
 | Knob 4 | EQ setting 1-9 | EQ setting 1-9 |
@@ -32,10 +33,13 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 In Mustang mode the pedal looks only for the amp, so it connects quickly and phones cannot take
 its place. The normal screens hold the pedal's settings and accept phones and other MIDI devices. Return to Mustang mode by switching the pedal
 off and on, or by pressing EDIT twice until it comes round again.
-Gain and volume changes are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
+Knob changes other than the EQ are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level, and the switches turn
+effects on and off. Hold switch 4 again, or press EDIT, to go back. `N/A` means the preset's amp or reverb
+doesn't have that control. The modulated hall reverb keeps its level in dB, from -30 to 0.
 In tap tempo every switch sets the delay time, from the average of the last four gaps. It closes
 five seconds after the last tap, or with EDIT.
 Nothing is saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
