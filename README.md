@@ -21,11 +21,14 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
 | Knob 1 | browse presets | browse presets |
+| Knobs 2, 3, 4 | gain, volume, treble | gain, volume, treble |
 | EDIT | go to presets | go to effects |
 | EDIT twice | normal Nexfoot screens | normal Nexfoot screens |
 
 The normal screens hold the pedal's settings. Return to Mustang mode by switching the pedal
 off and on, or by pressing EDIT twice until it comes round again.
+Knob changes are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
+these are headphones; a preset that is already louder keeps its level.
 Nothing is saved to the amp. The effect tiles show what the amp reports, or `--` if it doesn't.
 
 On the normal screens, and with the amp connected, MIDI on any channel also controls it:

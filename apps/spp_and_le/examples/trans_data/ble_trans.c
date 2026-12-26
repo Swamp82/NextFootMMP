@@ -3047,6 +3047,9 @@ static u8 md400_daw_active;       /* display and controls taken over */
 static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
 static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets */
 static u8 md400_mustang_leds;
+static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 treble */
+static u32 md400_mustang_knob_ms;
+#define MD400_MUSTANG_KNOB_SHOW_MS 1500
 static void md400_mustang_gesture(u8 event, u8 control);
 static u8 md400_daw_waiting;
 static u8 md400_daw_requested;    /* host asked for DAW mode */
@@ -7441,6 +7444,7 @@ static void md400_daw_timer_tick(void *priv)
 /* ---- Mustang Micro Plus mode: the pedal starts in it ----
  * Switch 1-4: stomp, mod, delay, reverb; or previous, next, last preset, +10.
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
+ * Knobs 2-4: gain, volume, treble of the current sound, not saved.
  * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
 static void md400_mustang_enter(void)
 {
@@ -7452,6 +7456,7 @@ static void md400_mustang_enter(void)
     md400_mustang_active = 1;
     md400_mustang_layout = 0;
     md400_mustang_leds = 0;
+    md400_mustang_knob = 0;
     md400_daw_reset_gestures();
     for (i = 0; i < MD400_ENCODER_COUNT; i++) {
         md400_daw_enc_prev[i] = (u8)md400_ms32_get_encoder_value(i + 1);
@@ -7519,7 +7524,12 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_daw_enc_prev[index] = 64;
     }
     if (encoder == 1) {
+        md400_mustang_knob = 0;
         trans_mustang_step(delta);
+    } else {
+        trans_mustang_dial(encoder - 2, delta);
+        md400_mustang_knob_ms = sys_timer_get_ms();
+        md400_mustang_knob = encoder - 1;
     }
 }
 
@@ -7556,6 +7566,11 @@ void md400_mustang_view_get(mustang_view_t *view)
 
     trans_mustang_view(view);
     view->layout = md400_mustang_layout;
+    if (md400_mustang_knob &&
+        ((u32)(sys_timer_get_ms() - md400_mustang_knob_ms) >= MD400_MUSTANG_KNOB_SHOW_MS)) {
+        md400_mustang_knob = 0;
+    }
+    view->dial = md400_mustang_knob;
     if (!md400_bt_user_enable_load()) {
         view->link = MUSTANG_LINK_BT_OFF;
     }

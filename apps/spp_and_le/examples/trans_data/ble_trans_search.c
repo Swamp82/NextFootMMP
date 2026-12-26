@@ -720,6 +720,13 @@ void trans_mustang_step(int delta)
     local_irq_enable();
 }
 
+void trans_mustang_dial(u8 dial, int clicks)
+{
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_dial(&trans_mustang, dial, clicks);
+    local_irq_enable();
+}
+
 void trans_mustang_last(void)
 {
     local_irq_disable();

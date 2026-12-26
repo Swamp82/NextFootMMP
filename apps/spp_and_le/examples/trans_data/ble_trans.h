@@ -138,6 +138,7 @@ void trans_mustang_view(mustang_view_t *view);
 void trans_mustang_toggle(u8 effect);
 void trans_mustang_step(int delta);
 void trans_mustang_last(void);
+void trans_mustang_dial(u8 dial, int clicks);
 /* What the pedal's Mustang screen should show now (ble_trans.c). */
 void md400_mustang_view_get(mustang_view_t *view);
 void trans_ble_midi_client_diag(u16 *conn_handle, u16 *io_handle,

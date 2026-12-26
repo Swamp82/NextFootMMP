@@ -23,6 +23,12 @@
 #define MUSTANG_CC_PREV       103
 #define MUSTANG_CC_EFFECT     104
 #define MUSTANG_EFFECTS       4
+#define MUSTANG_DIALS         3    /* gain, volume, treble */
+#define MUSTANG_ITEMS         (MUSTANG_EFFECTS + MUSTANG_DIALS)
+#define MUSTANG_ALL           ((1u << MUSTANG_ITEMS) - 1)
+#define MUSTANG_DIAL_GAP_MS   50   /* between changes while a knob turns */
+#define MUSTANG_DIAL_CHECK_MS 400  /* then read back what the amp kept */
+#define MUSTANG_VOLUME_MAX    (-100) /* -10.0 dB: these are headphones */
 #define MUSTANG_HELLO_STEPS   7
 #define MUSTANG_HELLO_GAP_MS  150
 #define MUSTANG_BEAT_MS       250 /* the amp needs one at least every 500 ms */
@@ -52,6 +58,7 @@ enum {
     MUSTANG_SEND_PRESET,
     MUSTANG_SEND_EFFECT,
     MUSTANG_SEND_READ,
+    MUSTANG_SEND_DIAL,
 };
 
 enum { /* reply parser */
@@ -74,6 +81,9 @@ typedef struct {
     uint8_t known;    /* bit per effect: state reported */
     uint8_t on;       /* bit per effect */
     uint8_t previous; /* preset before this one, or MUSTANG_NONE */
+    uint8_t dial;       /* knob to show instead of the name: 1..3, or 0 */
+    uint8_t dial_known;
+    int16_t dials[MUSTANG_DIALS]; /* gain, treble: hundredths; volume: tenths of a dB */
     char name[MUSTANG_NAME_LEN + 1];
 } mustang_view_t;
 
@@ -96,7 +106,12 @@ typedef struct {
     uint8_t sysex;
     uint8_t previous;       /* preset before the current one */
     uint8_t effect_known;   /* bit per effect: the amp told us its state */
-    uint8_t read_pending;   /* bit per effect: ask for its state */
+    uint8_t read_pending;   /* bit per effect, then per dial: ask for its state */
+    uint8_t dial_known;     /* bit per dial */
+    uint8_t dial_pending;
+    uint8_t dial_check;
+    int16_t dials[MUSTANG_DIALS];
+    uint32_t dial_ms;
     uint8_t read_tries;
     uint32_t read_ms;
     char (*names)[MUSTANG_NAME_LEN]; /* caller's storage for all presets, or 0 */
@@ -115,7 +130,14 @@ typedef struct {
     uint8_t rx_body[MUSTANG_BODY_MAX];
 } mustang_t;
 
-static const char *const mustang_nodes[MUSTANG_EFFECTS] = {"stomp", "mod", "delay", "reverb"};
+static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp", "amp"};
+static const char *const mustang_params[MUSTANG_ITEMS] = {"bypass", "bypass", "bypass", "bypass",
+                                                          "gain", "volume", "treb"};
+/* Units per 1.0 as the amp stores it, step per click, and limits. */
+static const int16_t mustang_dial_scale[MUSTANG_DIALS] = {100, 10, 100};
+static const int16_t mustang_dial_step[MUSTANG_DIALS] = {2, 5, 2};
+static const int16_t mustang_dial_min[MUSTANG_DIALS] = {0, -400, 0};
+static const int16_t mustang_dial_max[MUSTANG_DIALS] = {100, MUSTANG_VOLUME_MAX, 100};
 
 static inline void mustang_reset(mustang_t *s, uint32_t now)
 {
@@ -124,6 +146,39 @@ static inline void mustang_reset(mustang_t *s, uint32_t now)
     s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
     s->last_beat_ms = now;
     s->last_tx_ms = now - MUSTANG_HELLO_GAP_MS;
+}
+
+/* ---- numbers: the amp uses 32-bit floats, this chip has no unit for them ---- */
+
+static inline uint32_t mustang_float(int value, uint32_t scale)
+{
+    uint32_t n = value < 0 ? (uint32_t)-value : (uint32_t)value, d = scale, bits = 0;
+    int e = 127;
+    uint8_t i;
+    if (!n) return 0;
+    while (n >= 2 * d) { d *= 2; e++; }
+    while (n < d) { n *= 2; e--; }
+    for (i = 0; i < 24; ++i) {
+        bits <<= 1;
+        if (n >= d) { n -= d; bits |= 1; }
+        n *= 2;
+    }
+    if (n >= d) bits++; /* a carry out of the top moves into the exponent */
+    bits += ((uint32_t)e << 23) - 0x800000u;
+    return value < 0 ? bits | 0x80000000u : bits;
+}
+
+static inline int mustang_scaled(uint32_t bits, uint32_t scale)
+{
+    int e = (int)((bits >> 23) & 0xff) - 127, value;
+    uint32_t n = ((bits & 0x7fffff) | 0x800000) * scale; /* scale is at most 100 */
+    if (e > 7) value = 30000;
+    else if (e < -8) value = 0;
+    else {
+        n = (n >> (22 - e)) + 1;
+        value = (int)(n >> 1);
+    }
+    return bits >> 31 ? -value : value;
 }
 
 /* ---- controls ---- */
@@ -141,6 +196,7 @@ static inline void mustang_select(mustang_t *s, uint8_t slot)
     s->wanted = slot;
     s->effect_pending = 0; /* belonged to the previous preset */
     s->effect_known = 0;
+    s->dial_known = s->dial_pending = s->dial_check = 0;
     s->read_pending = s->read_tries = 0;
     s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
 }
@@ -165,6 +221,25 @@ static inline void mustang_toggle(mustang_t *s, uint8_t effect)
 {
     if (effect < MUSTANG_EFFECTS && mustang_shown(s) < MUSTANG_PRESETS)
         mustang_effect(s, effect, !((s->effect_on >> effect) & 1));
+}
+
+/* A knob turned by some clicks. Ignored until the amp has reported the value,
+ * so a turn always starts from the sound that is playing. */
+static inline void mustang_dial(mustang_t *s, uint8_t dial, int clicks)
+{
+    uint8_t bit;
+    int to, top;
+    if (dial >= MUSTANG_DIALS) return;
+    bit = (uint8_t)(1u << dial);
+    if (!(s->dial_known & bit) || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+    if (dial == 1 && clicks > 2) clicks = 2; /* at most 1 dB louder at a time */
+    top = mustang_dial_max[dial] > s->dials[dial] ? mustang_dial_max[dial] : s->dials[dial];
+    to = s->dials[dial] + clicks * mustang_dial_step[dial];
+    if (to > top) to = top;
+    if (to < mustang_dial_min[dial]) to = mustang_dial_min[dial];
+    if (to == s->dials[dial]) return;
+    s->dials[dial] = (int16_t)to;
+    s->dial_pending |= bit;
 }
 
 /* ---- MIDI in ---- */
@@ -222,18 +297,35 @@ static inline uint8_t mustang_effect_packet(uint8_t effect, uint8_t on, uint8_t 
     return n;
 }
 
-static inline uint8_t mustang_read_packet(uint8_t effect, uint8_t *out)
+static inline uint8_t mustang_dial_packet(uint8_t dial, int value, uint8_t *out)
 {
-    uint8_t name = (uint8_t)strlen(mustang_nodes[effect]);
-    uint8_t body = (uint8_t)(2 + name + 2 + 6), n = 0;
+    const char *param = mustang_params[MUSTANG_EFFECTS + dial];
+    uint32_t bits = mustang_float(value, (uint32_t)mustang_dial_scale[dial]);
+    uint8_t name = (uint8_t)strlen(param), body = (uint8_t)(5 + 2 + name + 5), n = 0, i;
+    out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 5);
+    out[n++] = 0x0a; out[n++] = (uint8_t)(body + 3);
+    out[n++] = 0xa2; out[n++] = 0x01; out[n++] = body; /* setParameterRequest */
+    out[n++] = 0x0a; out[n++] = 3;
+    memcpy(out + n, "amp", 3); n = (uint8_t)(n + 3);
+    out[n++] = 0x12; out[n++] = name;
+    memcpy(out + n, param, name); n = (uint8_t)(n + name);
+    out[n++] = 0x1d;
+    for (i = 0; i < 4; ++i) out[n++] = (uint8_t)(bits >> (8 * i));
+    return n;
+}
+
+static inline uint8_t mustang_read_packet(uint8_t item, uint8_t *out)
+{
+    uint8_t name = (uint8_t)strlen(mustang_nodes[item]), param = (uint8_t)strlen(mustang_params[item]);
+    uint8_t body = (uint8_t)(2 + name + 2 + param), n = 0;
     out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 4);
     out[n++] = 0x0a; out[n++] = (uint8_t)(body + 2);
     out[n++] = 0x5a; out[n++] = body; /* getParameterRequest */
     out[n++] = 0x0a; out[n++] = name;
-    memcpy(out + n, mustang_nodes[effect], name); n = (uint8_t)(n + name);
-    out[n++] = 0x12; out[n++] = 6;
-    memcpy(out + n, "bypass", 6);
-    return (uint8_t)(n + 6);
+    memcpy(out + n, mustang_nodes[item], name); n = (uint8_t)(n + name);
+    out[n++] = 0x12; out[n++] = param;
+    memcpy(out + n, mustang_params[item], param);
+    return (uint8_t)(n + param);
 }
 
 /* Next packet due at `now`, or 0. Call mustang_sent() or mustang_failed() after. */
@@ -268,7 +360,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     /* One preset at a time: while a knob spins only the newest is sent on. */
     if (s->selecting != MUSTANG_NONE && now - s->select_ms >= MUSTANG_CONFIRM_MS) {
         s->selecting = MUSTANG_NONE;
-        s->read_pending = (1u << MUSTANG_EFFECTS) - 1;
+        s->read_pending = MUSTANG_ALL;
         s->read_tries = 0;
     }
     if (s->selecting != MUSTANG_NONE) return 0; /* loading would undo effect changes */
@@ -288,13 +380,27 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             return mustang_effect_packet(i, on, out);
         }
     }
-    if (s->slot < MUSTANG_PRESETS && !s->read_pending &&
-        s->effect_known != (1u << MUSTANG_EFFECTS) - 1 &&
+    if (now - s->dial_ms >= MUSTANG_DIAL_GAP_MS) {
+        for (i = 0; i < MUSTANG_DIALS; ++i) {
+            if (s->dial_pending & (1u << i)) {
+                s->sending = MUSTANG_SEND_DIAL;
+                s->sending_arg = i;
+                s->dial_pending &= (uint8_t)~(1u << i); /* a turn from now on sets it again */
+                return mustang_dial_packet(i, s->dials[i], out);
+            }
+        }
+    }
+    if (s->dial_check && !s->dial_pending && now - s->dial_ms >= MUSTANG_DIAL_CHECK_MS) {
+        s->read_pending |= (uint8_t)(s->dial_check << MUSTANG_EFFECTS);
+        s->dial_check = 0;
+    }
+    if (s->slot < MUSTANG_PRESETS && !s->read_pending && !s->dial_check &&
+        (s->effect_known | s->dial_known << MUSTANG_EFFECTS) != MUSTANG_ALL &&
         s->read_tries < MUSTANG_READ_TRIES && now - s->read_ms >= MUSTANG_READ_MS) {
         s->read_tries++;
-        s->read_pending = (uint8_t)(~s->effect_known & ((1u << MUSTANG_EFFECTS) - 1));
+        s->read_pending = (uint8_t)(~(s->effect_known | s->dial_known << MUSTANG_EFFECTS) & MUSTANG_ALL);
     }
-    for (i = 0; i < MUSTANG_EFFECTS; ++i) {
+    for (i = 0; i < MUSTANG_ITEMS; ++i) {
         if (s->read_pending & (1u << i)) {
             s->sending = MUSTANG_SEND_READ;
             s->sending_arg = i;
@@ -331,6 +437,10 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         s->read_pending &= (uint8_t)~(1u << arg);
         s->read_ms = now;
         break;
+    case MUSTANG_SEND_DIAL:
+        s->dial_ms = now;
+        s->dial_check |= (uint8_t)(1u << arg);
+        break;
     default:
         break;
     }
@@ -343,6 +453,7 @@ static inline void mustang_sent(mustang_t *s, uint32_t now) { mustang_finish(s, 
 static inline void mustang_failed(mustang_t *s, uint32_t now)
 {
     if (++s->failures >= MUSTANG_FAIL_LIMIT) mustang_finish(s, now, 0);
+    else if (s->sending == MUSTANG_SEND_DIAL) s->dial_pending |= (uint8_t)(1u << s->sending_arg);
 }
 
 /* ---- from the amp ---- */
@@ -394,11 +505,13 @@ static inline void mustang_reply(mustang_t *s)
 {
     const uint8_t *p = s->rx_body;
     uint16_t at = 0, end = s->rx_used, body, text[2] = {0, 0};
-    uint32_t number, value, size[2] = {0, 0}, first = 0, loaded = 0, flag = 0;
+    uint32_t number, value, size[2] = {0, 0}, first = 0, loaded = 0, flag = 0, number32 = 0;
     uint8_t i;
 
     while (mustang_field(p, end, &at, &number, &body, &value)) {
         if (body && (number == 1 || number == 2)) { text[number - 1] = body; size[number - 1] = value; }
+        else if (number == 3 && body && value == 4)
+            number32 = p[body] | (uint32_t)p[body + 1] << 8 | (uint32_t)p[body + 2] << 16 | (uint32_t)p[body + 3] << 24;
         else if (number == 1) first = value; /* protobuf leaves out zeros */
         else if (number == 4 && !body) loaded = value;
         else if (number == 6 && !body) flag = value;
@@ -411,10 +524,22 @@ static inline void mustang_reply(mustang_t *s)
         s->slot = (uint8_t)first;
         if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
         s->effect_known &= keep;
+        s->dial_known = s->dial_pending = s->dial_check = 0;
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
-        s->read_pending = (1u << MUSTANG_EFFECTS) - 1;
+        s->read_pending = MUSTANG_ALL;
         s->read_tries = 0;
     } else if (s->rx_kind == 9) { /* a parameter: asked for, set, or turned on the amp */
+        for (i = 0; i < MUSTANG_DIALS; ++i) {
+            uint8_t bit = (uint8_t)(1u << i);
+            if (!mustang_equals(p + text[0], size[0], "amp") ||
+                !mustang_equals(p + text[1], size[1], mustang_params[MUSTANG_EFFECTS + i])) continue;
+            /* While a knob turns, answers lag behind it; the read afterwards counts. */
+            if (((s->dial_pending | s->dial_check) & bit) || s->sending == MUSTANG_SEND_DIAL ||
+                s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+            s->dial_known |= bit;
+            s->dials[i] = (int16_t)mustang_scaled(number32, (uint32_t)mustang_dial_scale[i]);
+            return;
+        }
         if (!mustang_equals(p + text[1], size[1], "bypass")) return;
         for (i = 0; i < MUSTANG_EFFECTS; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
@@ -561,6 +686,9 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->known = s->effect_known;
     v->on = s->effect_on;
     v->previous = s->previous;
+    v->dial = 0;
+    v->dial_known = s->dial_known;
+    memcpy(v->dials, s->dials, sizeof(v->dials));
     memset(v->name, 0, sizeof(v->name));
     if (s->names && v->preset < MUSTANG_PRESETS) memcpy(v->name, s->names[v->preset], MUSTANG_NAME_LEN);
 }

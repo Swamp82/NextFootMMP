@@ -13,6 +13,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
+static uint8_t dial;
 static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t layout, uint8_t preset, uint8_t pending,
                  uint8_t known, uint8_t on, uint8_t previous, const char *name)
 {
@@ -21,6 +22,7 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
     v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
+    v.dial = dial; v.dial_known = 3; v.dials[0] = 65; v.dials[1] = -255;
     mustang_view_paint(d, &v, 3, 0);
     /* Updating in place must look the same as a full repaint. */
     memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
@@ -44,6 +46,10 @@ int main(void)
     show("6-presets.ppm", &d, 2, 1, 99, 0, 15, 2, 41, "MARSHALLCRUNCH");
     show("7-bt-off.ppm", &d, 0, 1, 99, 0, 15, 2, 41, "MARSHALLCRUNCH");
     show("8-back.ppm", &d, 2, 0, 9, 0, 13, 5, 99, "WWWWWWWWgggggggg");
+    dial = 1; show("9-gain.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    dial = 2; show("91-volume.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    dial = 3; show("92-unknown.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    dial = 0; show("93-name.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     if (outside) printf("%d pixels outside the screen\n", outside);
     return bad || outside;
 }

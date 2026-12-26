@@ -91,6 +91,25 @@ static void mv_number(const mustang_view_t *v, uint8_t clear)
               v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
 }
 
+/* "6.5" for gain and treble (0 to 10), "-25.0 dB" for volume. */
+static void mv_dial(const mustang_view_t *v, char line[2][9])
+{
+    static const char *const names[MUSTANG_DIALS] = {"GAIN    ", "VOLUME  ", "TREBLE  "};
+    uint8_t i = (uint8_t)(v->dial - 1), n = 0, k;
+    int value = v->dials[i];
+    memcpy(line[0], names[i], 9);
+    memcpy(line[1], "--      ", 9);
+    if (!(v->dial_known & (1u << i))) return;
+    if (value < 0) { line[1][n++] = '-'; value = -value; }
+    if (value > 999) value = 999;
+    if (value >= 100) line[1][n++] = (char)('0' + value / 100);
+    line[1][n++] = (char)('0' + value / 10 % 10);
+    line[1][n++] = '.';
+    line[1][n++] = (char)('0' + value % 10);
+    for (k = n; k < 8; ++k) line[1][k] = ' ';
+    if (i == 1) memcpy(line[1] + n, n <= 5 ? " dB" : "dB", n <= 5 ? 3 : 2);
+}
+
 static void mv_name(const mustang_view_t *v)
 {
     char line[2][9];
@@ -98,6 +117,7 @@ static void mv_name(const mustang_view_t *v)
     if (v->link == MUSTANG_LINK_BT_OFF) mv_split("BT IS   OFF", line);
     else if (v->link == MUSTANG_LINK_SEARCH) mv_split("LOOKING FOR AMP", line);
     else if (v->preset >= MUSTANG_PRESETS) mv_split("READING AMP", line);
+    else if (v->dial) mv_dial(v, line);
     else mv_split(v->name[0] ? v->name : "PRESET", line);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 8, line[0], 8, 4, ink, MV_BLACK);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
@@ -155,7 +175,9 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
-    if (link || was != is || d->v.pending != v->pending || memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
+    if (link || was != is || d->v.pending != v->pending || d->v.dial != v->dial ||
+        (v->dial && (d->v.dial_known != v->dial_known || d->v.dials[v->dial - 1] != v->dials[v->dial - 1])) ||
+        memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
     if (v->link != MUSTANG_LINK_READY) {
         if (link && v->link == MUSTANG_LINK_BT_OFF) {
