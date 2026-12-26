@@ -128,6 +128,10 @@ void trans_ble_midi_on_rx(u16 conn_handle, const u8 *data, u16 len);
  */
 u8 trans_ble_midi_client_is_ready(void);
 int trans_ble_midi_client_send_now(const u8 *data, u16 len);
+/* Fender Mustang Micro Plus link (md400_mustang.h). */
+u8 trans_mustang_is_ready(void);
+void trans_mustang_midi(const u8 *data, u16 len);
+void trans_mustang_tick(void);
 void trans_ble_midi_client_diag(u16 *conn_handle, u16 *io_handle,
                                 u16 *write_handle, u16 *notify_handle);
 /*

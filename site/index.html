@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NextFootMMP firmware update</title>
+<meta name="description" content="Unofficial Nexfoot firmware that controls a Fender Mustang Micro Plus over Bluetooth.">
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--ink:#1d1f21;--dim:#5c6166;--line:#d6d1c6;--act:#a3310f;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#17191b;--ink:#eceae5;--dim:#a4a9ad;--line:#383c40;--act:#ff9166;--on:#17191b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,sans-serif}
+main{max-width:44rem;margin:0 auto;padding:3rem 1.25rem 4rem}
+h1{font-size:2rem;line-height:1.15;margin:0 0 .75rem;text-wrap:balance}
+h2{font-size:1.25rem;margin:2.75rem 0 .75rem}
+p{margin:.6rem 0}.dim{color:var(--dim)}
+.warn{border-left:4px solid var(--act);padding:.2rem 0 .2rem 1rem;margin:1.5rem 0}
+.get{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;margin:1.5rem 0 .5rem}
+.btn{background:var(--act);color:var(--on);padding:.75rem 1.25rem;border-radius:6px;font-weight:600;text-decoration:none}
+a{color:var(--act)}a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+li{margin:.45rem 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid var(--line)}
+code{font-size:.85em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Control a Mustang Micro Plus with your Nexfoot</h1>
+<p>This firmware connects a LIVTRA Nexfoot straight to a Fender Mustang Micro Plus over Bluetooth. Switch presets and turn effects on or off with your feet.</p>
+<div class="warn"><p><strong>Experimental and unofficial.</strong> It has not been confirmed on a real pedal and amp yet. Installing it is at your own risk.</p></div>
+
+<div class="get">
+<a class="btn" id="app" href="firmware/NextFootMMP-Updater.exe">Download the Windows updater</a>
+<a id="pkg" href="firmware/firmware.nexfoot">Firmware file only</a>
+</div>
+<p class="dim" id="version" role="status">Checking the latest version…</p>
+
+<h2>Install</h2>
+<ol>
+<li>Switch the pedal off and connect it to your PC by USB. Disconnect other Nexfoot pedals.</li>
+<li>Run the updater and allow administrator access, which it needs to reach the pedal. Windows may warn that the publisher is unknown, because the app isn't signed.</li>
+<li>Hold the pedal's power button for two seconds while it starts. The screen stays dark in update mode.</li>
+<li>The updater checks that your pedal is compatible. Type <strong>YES</strong> to install.</li>
+</ol>
+<p>It saves a full backup in <strong>Documents\Nexfoot backups</strong> first, checks every block it writes, and leaves the pedal's recovery mode alone. Keep the backup private: it contains your presets and Bluetooth keys.</p>
+<p class="dim">Why not update from this page? In update mode the pedal appears as a USB drive, and browsers don't let web pages control those.</p>
+
+<h2>Connect to the amp</h2>
+<ol>
+<li>Close Fender Tone on every device. The amp accepts one connection at a time.</li>
+<li>Turn on the amp, then the pedal, with Bluetooth on.</li>
+<li>Wait for the pedal's BT icon to turn solid. This can take around ten seconds.</li>
+</ol>
+
+<h2>Set up your footswitches</h2>
+<p>Assign these messages on the pedal or in your Nexfoot editor, on any MIDI channel.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Message</th><th scope="col">What the amp does</th><th scope="col">Switch type</th></tr></thead>
+<tbody>
+<tr><td>Program Change 0–99</td><td>Preset 1–100</td><td>Any</td></tr>
+<tr><td>CC 102</td><td>Next preset</td><td>Momentary</td></tr>
+<tr><td>CC 103</td><td>Previous preset</td><td>Momentary</td></tr>
+<tr><td>CC 104</td><td>Stomp on or off</td><td>Toggle</td></tr>
+<tr><td>CC 105</td><td>Modulation on or off</td><td>Toggle</td></tr>
+<tr><td>CC 106</td><td>Delay on or off</td><td>Toggle</td></tr>
+<tr><td>CC 107</td><td>Reverb on or off</td><td>Toggle</td></tr>
+</tbody></table></div>
+<p>Nothing is saved to the amp, so your presets stay as they are.</p>
+
+<h2>If an update fails</h2>
+<p>Enter update mode again and rerun the updater. A pedal that shows nothing may already be in update mode. If the updater says the recovery is incompatible, stop there: your pedal needs LIVTRA's own update first.</p>
+<p class="dim"><a href="https://github.com/Swamp82/NextFootMMP">Source code and credits</a>. Not affiliated with LIVTRA or Fender.</p>
+</main>
+<script>
+fetch("firmware/latest.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(v=>{
+  const p=document.getElementById("version");p.textContent=`Version ${v.version}, built ${v.date}. Updater SHA-256: `;
+  const c=document.createElement("code");c.textContent=v.updaterSha256;p.append(c);
+}).catch(()=>{document.getElementById("version").textContent="Version details are unavailable right now."});
+</script>
+</body>
+</html>

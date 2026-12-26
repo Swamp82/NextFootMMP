@@ -37,6 +37,7 @@
 #include "gatt_common/le_gatt_common.h"
 // 修改日期: 2026-02-10, 修改说明: 引入统一连接状态接口(连接后停止分时切换/禁止再开scan&adv)
 #include "ble_trans.h"
+#include "md400_mustang.h"
 
 #if CONFIG_APP_SPP_LE && CONFIG_BT_GATT_CLIENT_NUM
 
@@ -76,6 +77,11 @@ static u16 trans_client_notify_handle;
 static u16 trans_client_midi_io_handle;
 static u16 trans_client_midi_properties;
 static att_op_type_e trans_client_midi_write_op;
+static u16 trans_mustang_request_handle;
+static u16 trans_mustang_response_handle;
+static att_op_type_e trans_mustang_write_op;
+static volatile u8 trans_mustang_ready;
+static mustang_t trans_mustang;
 
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
@@ -130,6 +136,21 @@ static const target_uuid_t  jl_trans_search_uuid_table[] = {
         .characteristic_uuid16 = 0,
         .characteristic_uuid128 = {0x77, 0x72, 0xE5, 0xDB, 0x38, 0x68, 0x41, 0x12, 0xA1, 0xA9, 0xF2, 0x66, 0x9D, 0x10, 0x6B, 0xF3},
         .opt_type = ATT_PROPERTY_NOTIFY,
+    },
+    /* Fender Mustang Micro Plus: responses, then requests. */
+    {
+        .services_uuid16 = 0,
+        .services_uuid128 = {0x90, 0x55, 0x95, 0x80, 0xb7, 0x07, 0x11, 0xee, 0xac, 0xb1, 0x7b, 0x7e, 0x30, 0xf1, 0xaf, 0x54},
+        .characteristic_uuid16 = 0,
+        .characteristic_uuid128 = {0x10, 0x17, 0xad, 0xcc, 0xdc, 0xbc, 0x43, 0x87, 0xa5, 0x9f, 0x25, 0x46, 0xb2, 0xea, 0x5b, 0xb0},
+        .opt_type = ATT_PROPERTY_NOTIFY,
+    },
+    {
+        .services_uuid16 = 0,
+        .services_uuid128 = {0x90, 0x55, 0x95, 0x80, 0xb7, 0x07, 0x11, 0xee, 0xac, 0xb1, 0x7b, 0x7e, 0x30, 0xf1, 0xaf, 0x54},
+        .characteristic_uuid16 = 0,
+        .characteristic_uuid128 = {0x82, 0x0a, 0x7e, 0x34, 0x4e, 0x0a, 0x4f, 0x90, 0x85, 0x20, 0x04, 0xeb, 0xce, 0x35, 0xa3, 0xa1},
+        .opt_type = 0, /* accept either write type; checked on match */
     },
 
 };
@@ -277,6 +298,19 @@ static u8 trans_adv_has_uuid128(const u8 *adv_data, u8 adv_len, const u8 uuid128
     return 0;
 }
 
+/* The amp's service UUID and name may arrive in separate reports. */
+static u8 trans_adv_is_mustang(const u8 *adv_data, u8 adv_len)
+{
+    static const char name[] = "Mustang Micro Plus";
+    u8 name_buf[32];
+
+    if (trans_adv_has_uuid128(adv_data, adv_len, mustang_service_uuid)) {
+        return 1;
+    }
+    return trans_adv_get_local_name(adv_data, adv_len, name_buf, sizeof(name_buf)) >= sizeof(name) - 1 &&
+           !memcmp(name_buf, name, sizeof(name) - 1);
+}
+
 //-------------------------------------------------------------------------------------
 //处理gatt 回调的事件，hci & gatt
 static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8 *ext_param)
@@ -286,6 +320,21 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
     case GATT_COMM_EVENT_SCAN_ADV_REPORT: {
         adv_report_t *report_pt = (adv_report_t *)packet;
         if (!trans_midi_scan_connect_enable) {
+            break;
+        }
+
+        /* 4 = scan response, which can carry the amp's name or service. */
+        if (((report_pt->event_type == 0) || (report_pt->event_type == 1) || (report_pt->event_type == 4)) &&
+            trans_adv_is_mustang(report_pt->data, report_pt->length)) {
+            int ret;
+            ble_gatt_client_scan_enable(0);
+            ret = ble_gatt_client_create_connection_request(report_pt->address, report_pt->address_type, 0);
+            printf("[MUSTANG] found amp rssi=%d connect ret=%d\r\n", report_pt->rssi, ret);
+            if (ret) {
+                ble_gatt_client_scan_enable(1);
+            } else {
+                trans_midi_scan_connect_enable = 0;
+            }
             break;
         }
 
@@ -333,6 +382,12 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
         att_data_report_t *report_data = (void *)packet;
         switch (report_data->packet_type) {
         case GATT_EVENT_NOTIFICATION://notify
+            if (trans_mustang_response_handle && report_data->value_handle == trans_mustang_response_handle) {
+                local_irq_disable();
+                mustang_notify(&trans_mustang, report_data->blob, report_data->blob_length);
+                local_irq_enable();
+                break;
+            }
             if (trans_client_midi_io_handle && report_data->value_handle == trans_client_midi_io_handle) {
                 // 修改日期: 2026-02-10, 修改说明: BLE MIDI client接收统一入口(落地rx_buf并触发上层回调)
                 trans_ble_midi_on_rx(report_data->conn_handle, report_data->blob, report_data->blob_length);
@@ -414,6 +469,20 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
 #endif
 
         if ((0 == opt_hdl->search_uuid->services_uuid16) &&
+            (0 == memcmp(opt_hdl->search_uuid->services_uuid128, mustang_service_uuid, 16))) {
+            if (!memcmp(opt_hdl->search_uuid->characteristic_uuid128, mustang_response_uuid, 16)) {
+                trans_mustang_response_handle = opt_hdl->value_handle;
+            } else if (opt_hdl->properties & (ATT_PROPERTY_WRITE_WITHOUT_RESPONSE | ATT_PROPERTY_WRITE)) {
+                trans_mustang_request_handle = opt_hdl->value_handle;
+                trans_mustang_write_op =
+                    (opt_hdl->properties & ATT_PROPERTY_WRITE_WITHOUT_RESPONSE) ?
+                    ATT_OP_WRITE_WITHOUT_RESPOND : ATT_OP_WRITE;
+            }
+            printf("[MUSTANG] match handle=%04x props=%02x\r\n", opt_hdl->value_handle, opt_hdl->properties);
+            break;
+        }
+
+        if ((0 == opt_hdl->search_uuid->services_uuid16) &&
             (0 == opt_hdl->search_uuid->characteristic_uuid16) &&
             (0 == memcmp(opt_hdl->search_uuid->services_uuid128, ble_midi_service_uuid128, 16)) &&
             (0 == memcmp(opt_hdl->search_uuid->characteristic_uuid128, ble_midi_io_char_uuid128, 16)) &&
@@ -456,6 +525,14 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
         log_info("GATT_SEARCH_PROFILE_COMPLETE:%04x\n", little_endian_read_16(packet, 0));
         if (trans_client_conn_handle &&
             (trans_client_conn_handle == little_endian_read_16(packet, 0)) &&
+            trans_mustang_request_handle && trans_mustang_response_handle) {
+            mustang_reset(&trans_mustang, sys_timer_get_ms());
+            trans_mustang_ready = 1;
+            printf("[MUSTANG] amp ready\r\n");
+            break;
+        }
+        if (trans_client_conn_handle &&
+            (trans_client_conn_handle == little_endian_read_16(packet, 0)) &&
             !trans_client_midi_io_handle) {
             printf("[TRANS-SEARCH] BLE MIDI IO not found, disconnect handle=%04x\r\n",
                    trans_client_conn_handle);
@@ -495,12 +572,20 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
     return 0;
 }
 
+static void trans_mustang_clear(void)
+{
+    trans_mustang_ready = 0;
+    trans_mustang_request_handle = 0;
+    trans_mustang_response_handle = 0;
+}
+
 /*启动搜索服务*/
 int trans_client_search_remote_profile(u16 conn_handle)
 {
 #if TRANS_CLIENT_SEARCH_PROFILE_ENABLE
     log_info("%s, conn_handle=%04x", __FUNCTION__, conn_handle);
     ble_gatt_server_adv_enable(0);
+    trans_mustang_clear();
     ble_gatt_just_search_profile_start(conn_handle);
     trans_client_conn_handle = conn_handle;
     match_uuid_cnt = 0;
@@ -521,6 +606,7 @@ int trans_client_search_remote_stop(u16 conn_handle)
 #if TRANS_CLIENT_SEARCH_PROFILE_ENABLE
     log_info("%s", __FUNCTION__);
     if (conn_handle == trans_client_conn_handle) {
+        trans_mustang_clear();
         ble_gatt_just_search_profile_stop(conn_handle);
         trans_client_conn_handle = 0;
         trans_client_read_handle = 0;
@@ -583,6 +669,49 @@ int trans_ble_midi_client_send_now(const u8 *data, u16 len)
                                   (void *)data, len, trans_client_midi_write_op);
 }
 
+
+u8 trans_mustang_is_ready(void)
+{
+    return trans_mustang_ready;
+}
+
+void trans_mustang_midi(const u8 *data, u16 len)
+{
+    local_irq_disable();
+    mustang_midi(&trans_mustang, data, len);
+    local_irq_enable();
+}
+
+/* Called from the 2 ms TX pump: startup, heartbeat and queued changes. */
+void trans_mustang_tick(void)
+{
+    u8 packet[MUSTANG_PACKET_MAX];
+    u8 len;
+    int ret = GATT_BUFFER_FULL;
+    u32 now;
+
+    if (!trans_mustang_ready) {
+        return;
+    }
+    now = sys_timer_get_ms();
+    local_irq_disable();
+    len = mustang_next(&trans_mustang, now, packet);
+    local_irq_enable();
+    if (!len) {
+        return;
+    }
+    if (ble_comm_att_check_send(trans_client_conn_handle, len)) {
+        ret = ble_comm_att_send_data(trans_client_conn_handle, trans_mustang_request_handle,
+                                     packet, len, trans_mustang_write_op);
+    }
+    local_irq_disable();
+    if (ret == 0) {
+        mustang_sent(&trans_mustang, now);
+    } else {
+        mustang_failed(&trans_mustang, now);
+    }
+    local_irq_enable();
+}
 
 /*固定默认配置,不做scan操作*/
 static const scan_conn_cfg_t trans_client_scan_cfg = {

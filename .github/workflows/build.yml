@@ -1,0 +1,112 @@
+name: Build firmware and update page
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TOOLCHAIN_URL: https://jl-update.oss-cn-shenzhen.aliyuncs.com/jieli-linux-toolchains-20260730.1.tar.xz
+  TOOLCHAIN_SHA256: a1545cddbc451a06bac43eb5cd96d831470c42a97c5c0b1f98879a20fc7647bd
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cc -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover tests/test_mustang.c -o /tmp/t && /tmp/t
+
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXFOOT_WORKSPACE: /tmp/nexfoot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Wine for the vendor packer
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends wine wine32:i386
+      - name: Install the official JieLi compiler
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors "$TOOLCHAIN_URL" -o /tmp/tc.tar.xz
+          echo "$TOOLCHAIN_SHA256  /tmp/tc.tar.xz" | sha256sum -c
+          sudo mkdir -p /opt/jieli
+          sudo tar -xJf /tmp/tc.tar.xz -C /opt/jieli --strip-components=1
+      - name: Build
+        run: |
+          ulimit -n 8192
+          wineboot -i >/dev/null 2>&1 || true
+          python3 tools/nexfoot.py check
+          python3 tools/nexfoot.py build --version "mmp-0.1.${{ github.run_number }}" --output dist/firmware.nexfoot --jobs "$(nproc)"
+          python3 tools/nexfoot.py inspect dist/firmware.nexfoot
+          cp "$NEXFOOT_WORKSPACE/cache/jl-sdk/cpu/bd19/tools/bd19loader.bin" dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/
+          if-no-files-found: error
+
+  updater:
+    needs: [test, firmware]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dist
+      - name: Package the updater
+        shell: bash
+        run: |
+          mkdir -p data/sdk/cpu/bd19/tools out
+          cp dist/firmware.nexfoot dependencies.lock.json data/
+          cp dist/bd19loader.bin data/sdk/cpu/bd19/tools/
+          pip install --quiet pyinstaller==6.*
+          pyinstaller --onefile --console --uac-admin --name NextFootMMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
+          ./dist/NextFootMMP-Updater.exe data/firmware.nexfoot --check
+          cp dist/NextFootMMP-Updater.exe dist/firmware.nexfoot out/
+          python - <<'PY'
+          import datetime, hashlib, json, sys
+          sys.path.insert(0, "tools")
+          from pathlib import Path
+          from nexfoot_package import load_package
+          manifest, _ = load_package(Path("out/firmware.nexfoot"))
+          sha = lambda n: hashlib.sha256(Path("out", n).read_bytes()).hexdigest()
+          Path("out/latest.json").write_text(json.dumps({
+              "version": manifest["version"], "date": datetime.date.today().isoformat(),
+              "updaterSha256": sha("NextFootMMP-Updater.exe"), "firmwareSha256": sha("firmware.nexfoot")}, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: updater
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: site/firmware
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

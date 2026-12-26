@@ -14052,6 +14052,9 @@ static void ble_midi_tx_send_pump(void)
     u16 packet_len;
     u16 raw_len;
 
+#if CONFIG_BT_GATT_CLIENT_NUM
+    trans_mustang_tick(); /* heartbeat runs even without MIDI */
+#endif
     local_irq_disable();
     used = midi_ring_used(ble_midi_tx_buf_rp, ble_midi_tx_buf_wp, BLE_MIDI_TX_BUFF_SIZE, ble_midi_tx_full);
     local_irq_enable();
@@ -14060,6 +14063,14 @@ static void ble_midi_tx_send_pump(void)
     }
 
 #if CONFIG_BT_GATT_CLIENT_NUM
+    if (trans_mustang_is_ready()) {
+        local_irq_disable();
+        raw_len = midi_ring_peek_copy(raw, sizeof(raw), ble_midi_tx_buf, ble_midi_tx_buf_rp, ble_midi_tx_buf_wp, BLE_MIDI_TX_BUFF_SIZE, ble_midi_tx_full);
+        midi_ring_consume(BLE_MIDI_TX_BUFF_SIZE, &ble_midi_tx_buf_rp, &ble_midi_tx_full, raw_len);
+        local_irq_enable();
+        trans_mustang_midi(raw, raw_len);
+        return;
+    }
     if (trans_ble_midi_client_is_ready()) {
         raw_len = (used > sizeof(raw)) ? sizeof(raw) : used;
         local_irq_disable();

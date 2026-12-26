@@ -1,66 +1,59 @@
-# Nexfoot firmware
+# NextFootMMP
 
-Build community firmware for the Nexfoot MIDI foot controller. The firmware
-handles USB and Bluetooth MIDI, presets, and the on-device display. This
-repository also includes display widgets and a Python SDK for DAW integrations.
+Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
+**Fender Mustang Micro Plus** headphone amp over Bluetooth, with no phone or computer.
 
-See [Source and licenses](docs/source-scope.md) for licensing and attribution.
+**[Update page](https://swamp82.github.io/NextFootMMP/)**
 
-## Quick start
+> **Experimental.** The amp messages are tested on a PC against documented bytes.
+> The firmware has not been confirmed on a real pedal and amp yet.
 
-Use Python 3.10 or later and Git. Install the
-[JieLi q32s toolchain](docs/build.md#dependencies) for your build environment.
+## Use it
 
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python tools/nexfoot.py check
-python tools/nexfoot.py bootstrap
-```
+1. Close Fender Tone everywhere. The amp accepts one Bluetooth connection.
+2. Turn on the amp, then the pedal, with Bluetooth enabled on the pedal.
+3. The pedal alternates between waiting for a phone (5 s) and looking for an amp (3 s).
+   The BT icon turns solid once it is connected.
 
-On Windows PowerShell, create the environment with `py -3 -m venv .venv`
-and activate it with `.\.venv\Scripts\Activate.ps1`.
+Assign these to your footswitches on the pedal or in your usual Nexfoot editor.
+Any MIDI channel works.
 
-```sh
-python tools/nexfoot.py build --toolchain C:/JL/pi32 --version 1.0.1-community
-python tools/nexfoot.py inspect dist/nexfoot-1.0.1-community.nexfoot
-```
+| Pedal sends | Amp does |
+| --- | --- |
+| Program Change 0 to 99 | selects preset 1 to 100 |
+| CC 102, value 64 or more | next preset |
+| CC 103, value 64 or more | previous preset |
+| CC 104 | stomp on (64 or more) / off |
+| CC 105 | modulation on / off |
+| CC 106 | delay on / off |
+| CC 107 | reverb on / off |
 
-`check` validates the build tools and recovery policy. `bootstrap` fetches the
-pinned SDK. `build` creates the `.nexfoot` package offline in `dist/`.
-Replace the example toolchain path with your installation path.
-`Build_Nexfoot.bat` also accepts the build options on Windows.
+Use a **toggle** for CC 104 to 107, and a **momentary** or **pulse** press for CC 102 and 103.
+Effect changes are live only; nothing is saved to the amp. After a preset change the
+toggle on the pedal may not match the new preset until you press it.
 
-## Build a display or DAW integration
+All other Nexfoot features, including USB and Bluetooth MIDI, are unchanged.
 
-Use the [widget API](docs/widgets.md) to build a firmware page and the
-[DAW SDK](daw/README.md) to build a controller script. The Ableton Live and
-FL Studio integrations use the SDK and are packaged separately.
+## How it works
 
-## Update and recovery
-
-Use the community updater on a Nexfoot with a compatible recovery boot.
-Connect one Nexfoot by USB. Hold its power button during startup for two
-seconds to enter UBOOT, then run preflight.
+`apps/spp_and_le/examples/trans_data/md400_mustang.h` holds the amp protocol. It is
+hooked into the Bluetooth client in `ble_trans_search.c` and the MIDI pump in `ble_trans.c`.
+Test it on a PC:
 
 ```sh
-python tools/nexfoot.py update dist/nexfoot-1.0.1-community.nexfoot
+cc -Wall -Wextra -fsanitize=address,undefined tests/test_mustang.c -o test_mustang && ./test_mustang
 ```
 
-Preflight checks compatibility without writing flash. After a successful
-preflight, repeat the command with `--yes` to install the package. The updater
-saves a local backup, verifies the application after writing it, and checks
-that USB MIDI returns. Use a firmware build you trust. The community updater
-still requires hardware qualification for general use. See
-[Recovery and updates](docs/recovery.md) for host requirements, recovery steps
-and what recovery covers. If an update fails and the pedal shows nothing, it may
-already be in UBOOT.
+GitHub Actions runs the tests, compiles the firmware with JieLi's official compiler, builds
+the Windows updater and publishes the update page. To build it yourself, see
+[docs/build.md](docs/build.md).
 
-## Documentation
+## Credits
 
-- [Build environment and dependency pins](docs/build.md)
-- [Recovery boot and reference files](recovery/README.md)
-- [ENC Control Protocol](docs/enc-control-protocol.md)
-- [USB/BLE NanoBridge SysEx API](NEXFOOT_SYSEX_API.md)
-- [Contributing](CONTRIBUTING.md)
+- [LIVTRA-Audio/Nexfoot](https://github.com/LIVTRA-Audio/Nexfoot): the firmware this is based on
+  ([original readme](docs/upstream-readme.md)), Apache-2.0
+- [Maneline](https://github.com/tim-littlefair/maneline) and
+  [micro-plus-editor](https://github.com/jonasjancarik/micro-plus-editor): documentation of the
+  amp's Bluetooth protocol. No code was copied from them.
+
+Not affiliated with or endorsed by LIVTRA or Fender.
