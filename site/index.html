@@ -26,6 +26,8 @@ section{border-top:1px solid var(--line);margin-top:clamp(3rem,7vw,5rem);padding
 .get{display:flex;flex-wrap:wrap;gap:1rem 1.6rem;align-items:center;margin:1.8rem 0 1.1rem}
 .btn{background:var(--amber);color:#000;padding:.9rem 1.5rem;border-radius:10px;font-weight:700;text-decoration:none}
 .btn:hover{background:#ffa733}
+.ghost{display:inline-block;background:#000;color:#fff;border:2px solid var(--amber);margin-top:.4rem}
+.ghost:hover{background:var(--amber);color:#000}
 #version{font-size:.9rem;margin:0}
 code{font:0.85em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .note{border:1px solid #6b3c00;background:#160c00;border-radius:12px;padding:1rem 1.25rem;margin-top:2.5rem}
@@ -118,6 +120,12 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <tr><td>CC 102 / 103</td><td>Next / previous preset</td></tr>
 <tr><td>CC 104 / 105 / 106 / 107</td><td>Stomp / mod / delay / reverb: 64 or more is on</td></tr>
 </tbody></table></div></details>
+</section>
+
+<section class="give">
+<h2>Enjoying it?</h2>
+<p>This firmware is free. If it's useful to you, a donation helps pay for the tools I use to build it.</p>
+<a class="btn ghost" id="donate" href="https://paypal.me/dfesteves" target="_blank" rel="noopener noreferrer">Donate with PayPal</a>
 </section>
 
 <footer class="dim"><a href="https://github.com/Swamp82/NextFootMMP">Source code and credits</a>. Not affiliated with LIVTRA or Fender.</footer>

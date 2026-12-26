@@ -47,6 +47,11 @@ GitHub Actions runs the tests, compiles the firmware with JieLi's official compi
 the Windows updater and publishes the update page. To build it yourself, see
 [docs/build.md](docs/build.md).
 
+## Support
+
+This firmware is free. If it's useful to you, a donation helps pay for the tools used to build it:
+**[Donate with PayPal](https://paypal.me/dfesteves)**
+
 ## Credits
 
 - [LIVTRA-Audio/Nexfoot](https://github.com/LIVTRA-Audio/Nexfoot): the firmware this is based on
