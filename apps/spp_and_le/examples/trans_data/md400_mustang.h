@@ -92,7 +92,7 @@ enum { MUSTANG_LINK_BT_OFF = 0, MUSTANG_LINK_SEARCH, MUSTANG_LINK_READY };
 typedef struct {
     uint8_t link;
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
-                       * 4 favorites */
+                       * 4 favorites, 5 choosing where to store one */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */

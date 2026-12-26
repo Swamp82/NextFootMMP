@@ -3098,6 +3098,10 @@ static u32 md400_mustang_tap_ms;
 
 #define MD400_VM_MUSTANG_FAVORITES_ID 252 /* in the settings journal */
 #define MD400_MUSTANG_NOTE_SHOW_MS 1200
+#define MD400_MUSTANG_STORE_SHOW_MS 15000 /* since the last switch or knob */
+#define MD400_MUSTANG_LEAVE_HOLD_MS 3000
+static u8 md400_mustang_storing;  /* a switch stores the current preset */
+static u32 md400_mustang_store_ms;
 static const u8 md400_mustang_favorites_magic[4] = {'M', 'F', 'A', 'V'};
 static u8 md400_mustang_favorites[MUSTANG_FAVORITES] = {
     MUSTANG_NONE, MUSTANG_NONE, MUSTANG_NONE, MUSTANG_NONE};
@@ -7502,9 +7506,10 @@ static void md400_daw_timer_tick(void *priv)
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
  * Knobs 2, 3: gain and volume of the current sound, not saved.
  * Knob 4: the amp's own EQ setting, for every preset.
- * Hold switch 4: knobs become bass, middle, treble and reverb level; again to go back.
- * Favorites: a switch loads its preset; hold it to store the current one there.
- * EDIT: next switch layout. EDIT twice: normal MIDI mode and settings. */
+ * Hold switch 2 (B): choose which favorite to store the current preset in.
+ * Hold switch 3 (C): tap tempo.
+ * Hold switch 4 (D): knobs become bass, middle, treble and reverb level; again to go back.
+ * EDIT: next switch layout: effects, presets, favorites. Hold EDIT for 3 seconds: normal MIDI mode and settings. */
 u8 md400_mustang_mode(void)
 {
     return md400_mustang_active;
@@ -7529,6 +7534,7 @@ static void md400_mustang_enter(void)
     md400_mustang_leds = 0;
     md400_mustang_knob = 0;
     md400_mustang_tone = 0;
+    md400_mustang_storing = 0;
     md400_mustang_tapping = 0;
     md400_daw_reset_gestures();
     for (i = 0; i < MD400_ENCODER_COUNT; i++) {
@@ -7608,6 +7614,13 @@ static void md400_mustang_favorite_set(u8 index)
     }
 }
 
+/* Ends on the favorites, so the result is on screen. */
+static void md400_mustang_store_close(void)
+{
+    md400_mustang_storing = 0;
+    md400_mustang_layout = 2;
+}
+
 static void md400_mustang_gesture(u8 event, u8 control)
 {
     if (md400_mustang_tapping) { /* on the way down, for steady timing */
@@ -7618,10 +7631,26 @@ static void md400_mustang_gesture(u8 event, u8 control)
         }
         return;
     }
-    if ((event == MD400_EVENT_ENCODER_LONG) && (md400_mustang_layout == 2) &&
-        (control >= 1) && (control <= MUSTANG_FAVORITES)) {
-        md400_mustang_favorite_set(control - 1);
+    if ((event == MD400_EVENT_ENCODER_LONG) && (control == 2)) {
+        if (md400_mustang_storing) {
+            md400_mustang_store_close();
+        } else if (trans_mustang_is_ready()) {
+            md400_mustang_storing = 1;
+            md400_mustang_store_ms = sys_timer_get_ms();
+            md400_mustang_tone = 0;
+            md400_mustang_knob = 0;
+        }
         return;
+    }
+    if (md400_mustang_storing) {
+        md400_mustang_store_ms = sys_timer_get_ms();
+        if (event == MD400_EVENT_ENCODER_LONG) {
+            return;
+        }
+        if ((event == MD400_EVENT_ENCODER_SHORT) && (control >= 1) && (control <= MUSTANG_FAVORITES)) {
+            md400_mustang_favorite_set(control - 1);
+            return;
+        }
     }
     if ((event == MD400_EVENT_ENCODER_LONG) && (control == 3)) {
         if (trans_mustang_is_ready()) {
@@ -7681,6 +7710,7 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_ms32_set_encoder_value(encoder, 64);
         md400_daw_enc_prev[index] = 64;
     }
+    md400_mustang_store_ms = sys_timer_get_ms();
     if (md400_mustang_tone && !md400_mustang_tapping) {
         md400_mustang_knob = 0;
         trans_mustang_dial(MUSTANG_DIAL_TONE + index, delta);
@@ -7698,13 +7728,13 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
 static u8 md400_mustang_edit_key(u8 event)
 {
     if (md400_mustang_active) {
-        if (event == MD400_EVENT_EDIT_DOUBLE) {
-            md400_mustang_leave();
-        } else if (event == MD400_EVENT_EDIT_SHORT) {
+        if (event == MD400_EVENT_EDIT_SHORT) {
             if (!md400_bt_user_enable_load()) {
                 md400_bt_set_user_enable(1);
             } else if (md400_mustang_tapping) {
                 md400_mustang_tap_set(0);
+            } else if (md400_mustang_storing) {
+                md400_mustang_store_close();
             } else if (md400_mustang_tone) {
                 md400_mustang_tone = 0;
             } else {
@@ -7734,7 +7764,11 @@ void md400_mustang_view_get(mustang_view_t *view)
         ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
         md400_mustang_tap_set(0);
     }
-    view->layout = md400_mustang_tapping ? 2 : md400_mustang_tone ? 3 :
+    if (md400_mustang_storing && ((view->link != MUSTANG_LINK_READY) ||
+        ((u32)(sys_timer_get_ms() - md400_mustang_store_ms) >= MD400_MUSTANG_STORE_SHOW_MS))) {
+        md400_mustang_store_close();
+    }
+    view->layout = md400_mustang_tapping ? 2 : md400_mustang_storing ? 5 : md400_mustang_tone ? 3 :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_favorites, sizeof(view->favorites));
     if (md400_mustang_note &&
@@ -7760,6 +7794,9 @@ void md400_mustang_view_get(mustang_view_t *view)
                 leds |= BIT(i);
             }
         }
+    }
+    if ((view->link == MUSTANG_LINK_READY) && (view->layout == 5)) {
+        leds = 0x0f; /* pick one */
     }
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;
@@ -10533,6 +10570,11 @@ static void md400_edit_key_short_timeout(void *priv)
 
 static void md400_edit_key_release_short(void)
 {
+    if (md400_mustang_active) { /* no double press there, so no need to wait for one */
+        md400_edit_key_short_count++;
+        md400_edit_key_event(MD400_EVENT_EDIT_SHORT);
+        return;
+    }
     if (md400_edit_key_click_count == 0) {
         md400_edit_key_click_count = 1;
         if (md400_edit_key_short_timer) {
@@ -10586,6 +10628,10 @@ static void md400_edit_key_scan(void *priv)
 
     if (md400_edit_key_stable) {
         md400_edit_key_press_ticks++;
+        if (md400_mustang_active &&
+            (md400_edit_key_press_ticks == (MD400_MUSTANG_LEAVE_HOLD_MS / MD400_EDIT_KEY_SCAN_MS))) {
+            md400_mustang_leave();
+        }
         if (!md400_edit_key_long_sent &&
             (md400_edit_key_press_ticks >= (MD400_EDIT_KEY_LONG_MS / MD400_EDIT_KEY_SCAN_MS))) {
             md400_edit_key_long_sent = 1;

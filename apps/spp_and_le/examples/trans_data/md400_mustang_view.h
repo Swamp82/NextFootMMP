@@ -212,9 +212,16 @@ static void mv_favorite(const mustang_view_t *v, uint8_t i)
         mv_center(x, MV_TILE_W, MV_TILE_Y + 21, look & 4 ? "ERROR" : "SAVED", 2, ink, fill);
         return;
     }
+    if (v->layout == 5) {
+        if (slot < MUSTANG_PRESETS) mv_digits(number, (uint8_t)(slot + 1));
+        else memcpy(number, "--", 3);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 9, "STORE", 2, ink, fill);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 32, number, 2, look & 1 ? ink : MV_GRAY, fill);
+        return;
+    }
     if (slot >= MUSTANG_PRESETS) {
         mv_center(x, MV_TILE_W, MV_TILE_Y + 14, "--", 2, MV_GRAY, fill);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 37, "HOLD TO SET", 1, MV_GRAY, fill);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 37, "HOLD B", 1, MV_GRAY, fill);
         return;
     }
     mv_digits(number, (uint8_t)(slot + 1));
@@ -253,7 +260,7 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         mv_tone(v, i);
         return;
     }
-    if (v->layout == 4) { mv_favorite(v, i); return; }
+    if (v->layout >= 4) { mv_favorite(v, i); return; }
     if (v->layout) {
         fill = MV_BLACK; ink = MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
@@ -351,7 +358,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
                 uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i);
                 if (d->v.dials[dial] != v->dials[dial] || d->v.reverb_db != v->reverb_db ||
                     (((d->v.dial_known ^ v->dial_known) | (d->v.dial_none ^ v->dial_none)) >> dial & 1)) mv_tone(v, i);
-            } else if (!link && v->layout == 4 && d->v.layout == 4) {
+            } else if (!link && v->layout >= 4 && d->v.layout == v->layout) {
                 if (d->v.favorites[i] != v->favorites[i] || d->v.names_rev != v->names_rev ||
                     mv_favorite_look(&d->v, i) != mv_favorite_look(v, i)) mv_tile(v, i);
             } else if (link || tap || d->v.layout != v->layout ||

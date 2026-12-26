@@ -22,14 +22,14 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | --- | --- | --- | --- |
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 | load favourite 1, 2, 3, 4 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset | previous / next preset |
-| Hold switch 1 or 2 | - | - | store the current preset there |
-| Hold switch 3 | tap tempo | tap tempo | store the current preset there |
-| Hold switch 4 | tone knobs | tone knobs | store the current preset there |
+| Hold B (switch 2) | edit favourites | edit favourites | edit favourites |
+| Hold C (switch 3) | tap tempo | tap tempo | tap tempo |
+| Hold D (switch 4) | tone knobs | tone knobs | tone knobs |
 | Knob 1 | browse presets | browse presets | browse presets |
 | Knobs 2, 3 | gain, volume | gain, volume | gain, volume |
 | Knob 4 | EQ setting 1-9 | EQ setting 1-9 | EQ setting 1-9 |
 | EDIT | go to presets | go to favourites | go to effects |
-| EDIT twice | normal Nexfoot screens | normal Nexfoot screens | normal Nexfoot screens |
+| Hold EDIT for 3 seconds | normal Nexfoot screens | normal Nexfoot screens | normal Nexfoot screens |
 
 In Mustang mode the pedal looks only for the amp, so it connects quickly and phones cannot take
 its place. The normal screens hold the pedal's settings and accept phones and other MIDI devices. Return to Mustang mode by switching the pedal
@@ -38,9 +38,11 @@ Knob changes other than the EQ are live only. Volume rises at most 1 dB at a tim
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+While editing favourites, choose a preset with knob 1, then press the switch to store it on. It closes 15 seconds
+after the last press or turn, or with EDIT or by holding B again.
 Favourites are preset numbers kept in the pedal, so they survive switching off. Nothing is written to the amp.
 With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level, and the switches turn
-effects on and off. Hold switch 4 again, or press EDIT, to go back. `N/A` means the preset's amp or reverb
+effects on and off. Hold D again, or press EDIT, to go back. `N/A` means the preset's amp or reverb
 doesn't have that control. The modulated hall reverb keeps its level in dB, from -30 to 0.
 In tap tempo every switch sets the delay time, from the average of the last four gaps. It closes
 five seconds after the last tap, or with EDIT.

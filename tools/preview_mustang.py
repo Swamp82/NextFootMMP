@@ -84,7 +84,10 @@ int main(void)
     show("963-saved.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     failed = 1; show("964-failed.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     note = failed = 0; show("965-after.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
-    show("966-effects.ppm", &d, 2, 0, 41, 0, 15, 13, 0, "SURF    TWANG   ");
+    show("9651-store.ppm", &d, 2, 5, 99, 0, 15, 13, 0, "MARSHALLCRUNCH");
+    favs[1] = 255; show("9652-store-empty.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
+    note = 2; favs[1] = 98; show("9653-stored.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
+    note = 0; show("966-effects.ppm", &d, 2, 0, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);
     return bad || outside;
 }
