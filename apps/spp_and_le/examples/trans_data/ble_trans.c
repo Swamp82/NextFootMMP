@@ -3087,7 +3087,7 @@ static u8 md400_daw_active;       /* display and controls taken over */
 static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
 static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets */
 static u8 md400_mustang_leds;
-static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 treble */
+static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
 static void md400_mustang_gesture(u8 event, u8 control);
@@ -7484,7 +7484,8 @@ static void md400_daw_timer_tick(void *priv)
 /* ---- Mustang Micro Plus mode: the pedal starts in it ----
  * Switch 1-4: stomp, mod, delay, reverb; or previous, next, last preset, +10.
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
- * Knobs 2-4: gain, volume, treble of the current sound, not saved.
+ * Knobs 2, 3: gain and volume of the current sound, not saved.
+ * Knob 4: the amp's own EQ setting, for every preset.
  * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
 u8 md400_mustang_mode(void)
 {

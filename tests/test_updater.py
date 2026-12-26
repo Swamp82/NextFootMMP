@@ -8,6 +8,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import mmp_updater  # noqa: E402
 import nexfoot_update as nu  # noqa: E402
 
 BOOT = (ROOT / "recovery/protected-region.bin").read_bytes()
@@ -103,6 +104,28 @@ class UpdaterTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "incompatible"):
             self.run_update(pedal, make_image(2))
         self.assertFalse(pedal.touched)
+
+
+class Waiting(unittest.TestCase):
+    def wait(self, misses):
+        clock, looks = [0.0], [0]
+
+        def look():
+            looks[0] += 1
+            if looks[0] <= misses:
+                raise RuntimeError("expected one pedal, found 0")
+            return mock.Mock()
+        with mock.patch.object(mmp_updater, "open_uboot", look), \
+                mock.patch.object(mmp_updater.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(mmp_updater.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch("builtins.print") as said:
+            mmp_updater.wait_for_pedal()
+        return [call.args[0] for call in said.call_args_list]
+
+    def test_help_appears_once_and_only_when_needed(self):
+        self.assertEqual(self.wait(5), [])
+        self.assertEqual(self.wait(60), [mmp_updater.NOT_FOUND_HELP])
+        self.assertTrue(mmp_updater.NOT_FOUND_HELP.isascii())  # any Windows console
 
 
 if __name__ == "__main__":

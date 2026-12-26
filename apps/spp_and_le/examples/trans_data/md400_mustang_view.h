@@ -91,14 +91,24 @@ static void mv_number(const mustang_view_t *v, uint8_t clear)
               v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
 }
 
-/* "6.5" for gain and treble (0 to 10), "-25.0 dB" for volume. */
+/* "6.5" for gain (0 to 10), "-25.0 dB" for volume, "EQ 6" and its name. */
 static void mv_dial(const mustang_view_t *v, char line[2][9])
 {
-    static const char *const names[MUSTANG_DIALS] = {"GAIN    ", "VOLUME  ", "TREBLE  "};
+    static const char *const names[MUSTANG_DIALS] = {"GAIN    ", "VOLUME  "};
+    static const char *const eqs[MUSTANG_EQS] = {"FLAT    ", "BRIGHT-1", "BRIGHT-2", "LOW -1  ", "LOW -2  ",
+                                                 "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
     uint8_t i = (uint8_t)(v->dial - 1), n = 0, k;
-    int value = v->dials[i];
-    memcpy(line[0], names[i], 9);
+    int value;
     memcpy(line[1], "--      ", 9);
+    if (i >= MUSTANG_DIALS) {
+        memcpy(line[0], "EQ      ", 9);
+        if (v->eq >= MUSTANG_EQS) return;
+        line[0][3] = (char)('1' + v->eq);
+        memcpy(line[1], eqs[v->eq], 9);
+        return;
+    }
+    value = v->dials[i];
+    memcpy(line[0], names[i], 9);
     if (!(v->dial_known & (1u << i))) return;
     if (value < 0) { line[1][n++] = '-'; value = -value; }
     if (value > 999) value = 999;
@@ -176,7 +186,8 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
     if (link || was != is || d->v.pending != v->pending || d->v.dial != v->dial ||
-        (v->dial && (d->v.dial_known != v->dial_known || d->v.dials[v->dial - 1] != v->dials[v->dial - 1])) ||
+        (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq ||
+                     memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
     if (v->link != MUSTANG_LINK_READY) {

@@ -18,7 +18,27 @@ from nexfoot_transport import open_uboot  # noqa: E402
 from nexfoot_update import update  # noqa: E402
 
 
+HELP_AFTER_S = 15
+NOT_FOUND_HELP = """
+Not found yet. I'm still looking, so leave this window open and try this:
+  1. Unplug the USB cable from the pedal.
+  2. Switch the pedal off and wait 10 seconds.
+     If it won't switch off, hold the power button for about 10 seconds.
+  3. Plug the cable straight into the PC, not into a USB hub.
+     On a desktop PC, a port on the back is best.
+  4. With the pedal still off, connect the cable to it.
+     Hold the power button for two seconds and let go.
+     The screen should stay dark.
+  5. Wait about 10 seconds.
+Still nothing? Try another USB port, then another cable. Some cables only charge.
+"Unknown USB Device" in Windows means the pedal did not connect properly:
+the same steps apply. Nothing has been written to the pedal.
+
+Still waiting for the pedal..."""
+
+
 def wait_for_pedal():
+    started, helped = time.monotonic(), False
     while True:
         try:
             open_uboot().close()
@@ -26,6 +46,9 @@ def wait_for_pedal():
         except RuntimeError as error:
             if "found 0" not in str(error):
                 raise
+        if not helped and time.monotonic() - started >= HELP_AFTER_S:
+            print(NOT_FOUND_HELP)
+            helped = True
         time.sleep(1)
 
 
@@ -33,7 +56,7 @@ def main():
     package = Path(sys.argv[1]) if len(sys.argv) > 1 else DATA / "firmware.nexfoot"
     manifest, image = load_package(package)
     print(f"Nexfoot updater - firmware {manifest['version']}")
-    print("EXPERIMENTAL, unofficial firmware. Use it at your own risk.\n")
+    print("Unofficial firmware. Use it at your own risk.\n")
     if "--check" in sys.argv[2:]:
         loader = nexfoot_paths.SDK / "cpu/bd19/tools/bd19loader.bin"
         lock = json.loads((DATA / "dependencies.lock.json").read_text())

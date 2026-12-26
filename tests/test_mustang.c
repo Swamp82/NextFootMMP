@@ -103,12 +103,14 @@ static void dials(void)
 
     start(5000); s.names = names; amp_slot(4); pump(400);
     mustang_dial(&s, 0, 1); CHECK(pump(100) == 0); /* value not known yet */
-    amp_dial(0, 0.4f, 1); amp_dial(1, -25.0f, 1); amp_dial(2, 0, 0); /* zero is left out */
+    amp_dial(0, 0.4f, 1); amp_dial(1, -25.0f, 1);
     mustang_view(&s, &v);
-    CHECK(v.dial_known == 7 && v.dials[0] == 40 && v.dials[1] == -250 && v.dials[2] == 0);
+    CHECK(v.dial_known == 3 && v.dials[0] == 40 && v.dials[1] == -250);
     mustang_dial(&s, 1, -1);
     CHECK(is_hex(pump(100), "3500170a15a201120a03616d701206766f6c756d651d0000ccc1")); /* -25.5 dB */
-    mustang_dial(&s, 2, -4); CHECK(pump(100) == 0); /* already at the end */
+    amp_dial(0, 0, 0); mustang_dial(&s, 0, -4); /* zero is left out; already at the end */
+    CHECK(pump(100) == 0); mustang_view(&s, &v); CHECK(v.dials[0] == 0 && v.dial_known == 3);
+    amp_dial(0, 0.4f, 1);
     amp_dial(1, -25.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -255); /* late answer */
 
     /* Turning quickly: spaced messages, last value sent, then read back. */
@@ -145,6 +147,63 @@ static void dials(void)
     mustang_dial(&s, 0, 1); CHECK(pump(600) == 24); mustang_view(&s, &v); CHECK(v.dials[0] == 54);
 }
 
+static void amp_eq(uint8_t eq)
+{
+    uint8_t n = eq ? 4 : 2, b[] = {0x35, 0, 0, 0x12, 0, 0x9a, 1, 0, 8, 1, 0x10, 0};
+    b[2] = (uint8_t)(n + 5); b[4] = (uint8_t)(n + 3); b[7] = n; b[11] = eq;
+    mustang_notify(&s, b, (uint16_t)(n + 8), now);
+}
+static uint8_t eq_shown(void) { mustang_view_t v; mustang_view(&s, &v); return v.eq; }
+static void eq_knob(void)
+{
+    int i, sets = 0, reads = 0;
+    start(9000); s.names = names; amp_slot(4); pump(400);
+    CHECK(eq_shown() == MUSTANG_NONE);
+    /* Unknown: turning changes nothing, but asks the amp, once. */
+    mustang_dial(&s, 2, 1); CHECK(eq_shown() == MUSTANG_NONE);
+    for (i = 0; i < 2000; ++i, now += 2) {
+        if (!mustang_next(&s, now, out)) continue;
+        CHECK(s.sending != MUSTANG_SEND_EQ);
+        if (s.sending == MUSTANG_SEND_EQ_READ) { CHECK(is_hex(8, "3500050a03ca0100")); reads++; }
+        mustang_sent(&s, now);
+    }
+    CHECK(reads == 1);
+    { /* captured from a real amp: EQ3, then Flat */
+        static const uint8_t eq3[] = {0x35,0,0x0b,0x12,9,8,2,0x9a,1,4,8,1,0x10,2}, flat[] = {0x35,0,7,0x12,5,0x9a,1,2,8,1};
+        mustang_notify(&s, eq3, sizeof(eq3), now); CHECK(eq_shown() == 2);
+        mustang_notify(&s, flat, sizeof(flat), now); CHECK(eq_shown() == 0);
+    }
+    mustang_dial(&s, 2, -1); CHECK(!s.eq_pending);
+    /* A fast spin shows every step but sends only where it stops. */
+    for (i = 0, reads = 0; i < 2000; ++i, now += 2) {
+        if (i < 300 && i % 50 == 0) mustang_dial(&s, 2, 5);
+        if (i == 120) CHECK(eq_shown() == 3);
+        if (!mustang_next(&s, now, out)) continue;
+        if (s.sending == MUSTANG_SEND_EQ) { sets++; CHECK(i > 300 && is_hex(12, "3500090a07d20104080110" "06")); }
+        if (s.sending == MUSTANG_SEND_EQ_READ) reads++;
+        mustang_sent(&s, now);
+    }
+    CHECK(sets == 1 && reads == 1 && eq_shown() == 6); /* not answered, so asked */
+    amp_eq(5); CHECK(eq_shown() == 5); /* the amp decides, also from its buttons */
+    for (i = 0; i < 20; ++i) mustang_dial(&s, 2, 1);
+    CHECK(eq_shown() == 8);
+    amp_eq(1); CHECK(eq_shown() == 8); /* late answer */
+    amp_slot(9); CHECK(eq_shown() == 8 && s.eq_pending); /* not part of a preset */
+    for (i = 0; i < 20; ++i) mustang_dial(&s, 2, -1);
+    for (i = 0, sets = 0; i < 600; ++i, now += 2) {
+        if (!mustang_next(&s, now, out)) continue;
+        if (s.sending == MUSTANG_SEND_EQ) {
+            CHECK(is_hex(10, "3500070a05d201020801"));
+            if (++sets < 3) { mustang_failed(&s, now); continue; } /* radio busy */
+        }
+        mustang_sent(&s, now);
+        if (s.sending == MUSTANG_SEND_NOTHING && sets == 3 && s.eq_check) amp_eq(0);
+    }
+    CHECK(sets == 3 && !s.eq_check && eq_shown() == 0);
+    amp_eq(9); CHECK(eq_shown() == MUSTANG_NONE);
+    start(20000); CHECK(eq_shown() == MUSTANG_NONE);
+}
+
 static void screen_state(void)
 {
     static uint8_t list[4096], junk[3000];
@@ -179,7 +238,7 @@ static void screen_state(void)
         mustang_sent(&s, now);
     }
     CHECK(bits == MUSTANG_ALL);
-    for (i = 0; i < 3; ++i) amp_dial((uint8_t)i, 0.5f, 1);
+    for (i = 0; i < MUSTANG_DIALS; ++i) amp_dial((uint8_t)i, 0.5f, 1);
     amp_effect(0, 1); amp_effect(1, 0); amp_effect(3, 1); mustang_view(&s, &v);
     CHECK(v.known == 0x0b && (v.on & v.known) == 0x02);
     for (bits = 0, i = 0; i < 3000; ++i, now += 2) { /* only the missing one is asked again */
@@ -312,6 +371,7 @@ int main(void)
 
     screen_state();
     dials();
+    eq_knob();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

@@ -21,16 +21,19 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | Switches 1, 2, 3, 4 | stomp, mod, delay, reverb on/off | previous, next, last preset, +10 |
 | Switches 1+2 / 3+4 together | previous / next preset | previous / next preset |
 | Knob 1 | browse presets | browse presets |
-| Knobs 2, 3, 4 | gain, volume, treble | gain, volume, treble |
+| Knobs 2, 3 | gain, volume | gain, volume |
+| Knob 4 | EQ setting 1-9 | EQ setting 1-9 |
 | EDIT | go to presets | go to effects |
 | EDIT twice | normal Nexfoot screens | normal Nexfoot screens |
 
 In Mustang mode the pedal looks only for the amp, so it connects quickly and phones cannot take
 its place. The normal screens hold the pedal's settings and accept phones and other MIDI devices. Return to Mustang mode by switching the pedal
 off and on, or by pressing EDIT twice until it comes round again.
-Knob changes are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
+Gain and volume changes are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
 these are headphones; a preset that is already louder keeps its level.
-Nothing is saved to the amp. The effect tiles show what the amp reports, or `--` if it doesn't.
+Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
+1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+Nothing is saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
 
 On the normal screens, and with the amp connected, MIDI on any channel also controls it:
 Program Change 0 to 99 selects preset 1 to 100, CC 102 and 103 step to the next and previous
