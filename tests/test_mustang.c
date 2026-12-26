@@ -192,6 +192,8 @@ static void favorites(void)
 {
     mustang_view_t v;
     start(7000); s.names = names; amp_slot(4); pump(600);
+    CHECK(mustang_favorite_turn(MUSTANG_NONE, 41, 3) == 41 && mustang_favorite_turn(MUSTANG_NONE, MUSTANG_NONE, 1) == 0);
+    CHECK(mustang_favorite_turn(41, 7, 1) == 42 && mustang_favorite_turn(99, 7, 1) == 0 && mustang_favorite_turn(2, 7, -5) == 97);
     mustang_select(&s, MUSTANG_NONE); mustang_view(&s, &v); CHECK(v.preset == 4 && !v.pending); /* empty */
     mustang_select(&s, 77); CHECK(is_hex(pump(100), "3500060a044202084d")); amp_slot(77);
     mustang_view(&s, &v); CHECK(v.preset == 77 && !v.pending && v.previous == 4);

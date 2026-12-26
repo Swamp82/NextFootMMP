@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
 static uint8_t tone_known = 0x3f, tone_none, db; static int16_t tones[4] = {60, 52, 48, 40};
-static uint8_t muted, tuner; static uint8_t favs[4] = {0, 41, 99, 255}, note, failed; static char names[100][16];
+static uint8_t muted, tuner; static uint8_t favs[4] = {0, 41, 99, 255}, edit = 255, note, failed; static char names[100][16];
 static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
 static void save(const char *file)
 {
@@ -34,7 +34,7 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
     v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
-    v.dial = dial; v.dial_known = layout == 3 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
+    v.dial = dial; v.dial_known = layout == 3 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
     mustang_view_paint(d, &v, 3, 0);
     /* Updating in place must look the same as a full repaint. */
     memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
@@ -80,13 +80,16 @@ int main(void)
     memcpy(names[0], "DRIVEN  DELUXE  ", 16); memcpy(names[41], "SURF    TWANG   ", 16); memcpy(names[99], "MARSHALLCRUNCH", 14);
     show("961-favorites.ppm", &d, 2, 4, 0, 0, 15, 13, 41, "DRIVEN  DELUXE  ");
     show("962-favorite-2.ppm", &d, 2, 4, 41, 1, 0, 15, 0, "SURF    TWANG   ");
-    note = 4; favs[3] = 41;
+    note = 8; favs[3] = 41;
     show("963-saved.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     failed = 1; show("964-failed.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     note = failed = 0; show("965-after.ppm", &d, 2, 4, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     show("9651-store.ppm", &d, 2, 5, 99, 0, 15, 13, 0, "MARSHALLCRUNCH");
-    favs[1] = 255; show("9652-store-empty.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
-    note = 2; favs[1] = 98; show("9653-stored.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
+    favs[1] = 255; edit = 3; favs[3] = 98; show("9652-store-empty.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
+    show("96521-ask.ppm", &d, 2, 7, 98, 0, 15, 13, 0, "CLEAN");
+    show("96522-back.ppm", &d, 2, 5, 98, 0, 15, 13, 0, "CLEAN");
+    show("96523-ask.ppm", &d, 2, 7, 98, 0, 15, 13, 0, "CLEAN");
+    note = 10; favs[1] = 98; show("9653-stored.ppm", &d, 2, 4, 98, 0, 15, 13, 0, "CLEAN");
     note = 0; show("966-effects.ppm", &d, 2, 0, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     show("971-wait.ppm", &d, 2, 6, 41, 0, 15, 13, 0, "SURF    TWANG   ");
     muted = 1; show("972-muted.ppm", &d, 2, 6, 41, 0, 15, 13, 0, "SURF    TWANG   ");

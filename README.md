@@ -41,8 +41,9 @@ Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every pr
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
 Tuner and mute turns the volume down to -40 dB and asks the amp to start its own tuner. The amp doesn't report
 the note, so read it on the amp. Any switch, or EDIT, brings the volume back.
-While editing favourites, choose a preset with knob 1, then press the switch to store it on. It closes 15 seconds
-after the last press or turn, or with EDIT or by holding B again.
+While editing favourites, each knob chooses the preset for its own place and loads it, so you hear it; a switch
+plays that place's choice. EDIT, or holding B again, asks whether to save: A or B is yes, C or D is no, and EDIT
+goes back to editing.
 Favourites are preset numbers kept in the pedal, so they survive switching off. Nothing is written to the amp.
 With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level, and the switches turn
 effects on and off. Hold D again, or press EDIT, to go back. `N/A` means the preset's amp or reverb

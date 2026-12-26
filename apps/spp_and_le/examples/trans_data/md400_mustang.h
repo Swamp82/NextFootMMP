@@ -97,8 +97,8 @@ enum { MUSTANG_LINK_BT_OFF = 0, MUSTANG_LINK_SEARCH, MUSTANG_LINK_READY };
 typedef struct {
     uint8_t link;
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
-                       * 4 favorites, 5 choosing where to store one,
-                       * 6 tuner and mute */
+                       * 4 favorites, 5 editing them,
+                       * 6 tuner and mute, 7 asking whether to save the favorites */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
@@ -114,7 +114,8 @@ typedef struct {
     uint8_t tap_none;   /* this preset has no delay to set */
     uint16_t delay_ms;  /* 0 until known */
     uint8_t favorites[MUSTANG_FAVORITES]; /* zero-based presets, or MUSTANG_NONE */
-    uint8_t favorite_note;   /* 1..4: that favorite was just stored, or 0 */
+    uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
+    uint8_t favorite_note;   /* bit per favorite: just stored */
     uint8_t favorite_failed; /* ... but could not be saved */
     uint8_t quiet;           /* tuner and mute asked for */
     uint8_t muted;           /* the volume is down */
@@ -281,6 +282,15 @@ static inline void mustang_step(mustang_t *s, int delta)
     if (to >= MUSTANG_PRESETS) return; /* current preset not known yet */
     to = (to + delta) % MUSTANG_PRESETS;
     mustang_select(s, (uint8_t)(to < 0 ? to + MUSTANG_PRESETS : to));
+}
+
+/* A favorite after turning its knob. An empty one starts at the preset that is playing. */
+static inline uint8_t mustang_favorite_turn(uint8_t favorite, uint8_t playing, int clicks)
+{
+    int to = favorite;
+    if (favorite >= MUSTANG_PRESETS) return playing < MUSTANG_PRESETS ? playing : 0;
+    to = (to + clicks) % MUSTANG_PRESETS;
+    return (uint8_t)(to < 0 ? to + MUSTANG_PRESETS : to);
 }
 
 static inline void mustang_effect(mustang_t *s, uint8_t effect, uint8_t on)
@@ -963,6 +973,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->tap_none = s->tap_none;
     v->delay_ms = s->delay_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
+    v->favorite_edit = MUSTANG_NONE;
     v->favorite_note = v->favorite_failed = 0;
     v->names_rev = s->names_rev;
     v->quiet = s->quiet;
