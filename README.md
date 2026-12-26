@@ -25,7 +25,8 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | EDIT | go to presets | go to effects |
 | EDIT twice | normal Nexfoot screens | normal Nexfoot screens |
 
-The normal screens hold the pedal's settings. Return to Mustang mode by switching the pedal
+In Mustang mode the pedal looks only for the amp, so it connects quickly and phones cannot take
+its place. The normal screens hold the pedal's settings and accept phones and other MIDI devices. Return to Mustang mode by switching the pedal
 off and on, or by pressing EDIT twice until it comes round again.
 Knob changes are live only. Volume rises at most 1 dB at a time and stops at -10 dB, because
 these are headphones; a preset that is already louder keeps its level.

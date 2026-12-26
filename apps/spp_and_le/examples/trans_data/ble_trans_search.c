@@ -339,6 +339,9 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
             break;
         }
 
+        if (md400_mustang_mode()) {
+            break; /* do not let another MIDI device take the connection */
+        }
         if ((report_pt->event_type != 0) && (report_pt->event_type != 1)) {
             break;
         }

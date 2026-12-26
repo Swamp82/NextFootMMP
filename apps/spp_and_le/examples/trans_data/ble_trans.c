@@ -381,6 +381,10 @@ static void trans_adv_config_set(void);  // 前向声明
 #define TRANS_ROLE_ADV_TIME_MS         (5000)
 #define TRANS_ROLE_DISCONN_DELAY_MS    (2000)
 #define TRANS_ROLE_CONN_WAIT_MS        (500)
+/* Mustang mode only looks for the amp. Each round restarts the scan, because the
+ * controller reports a device once per scan and a failed attempt needs another. */
+#define TRANS_ROLE_AMP_ROUND_MS        (2000)
+#define TRANS_ROLE_AMP_FAST_ROUNDS     (60)    /* two minutes, then save battery */
 
 enum {
     TRANS_ROLE_MODE_CENTRAL = 0,
@@ -392,6 +396,7 @@ static u8 trans_role_enabled;
 static u8 trans_role_inited;
 static int trans_role_timeout_id;
 static scan_conn_cfg_t trans_role_scan_cfg;
+static u8 trans_role_amp_rounds;
 static void trans_role_timeout_del(void)
 {
     if (trans_role_timeout_id) {
@@ -444,6 +449,26 @@ static void trans_role_enter_central(void)
 
     //printf("[ROLE] Initializing CLIENT scan config...\n");
     trans_role_scan_cfg_init_once();
+    if (md400_mustang_mode()) {
+        u8 fast = trans_role_amp_rounds < TRANS_ROLE_AMP_FAST_ROUNDS;
+
+        if (fast) {
+            trans_role_amp_rounds++;
+        }
+        ble_gatt_client_scan_enable(0);
+        trans_role_scan_cfg.scan_interval = ADV_SCAN_MS(30);
+        trans_role_scan_cfg.scan_window = fast ? ADV_SCAN_MS(24) : ADV_SCAN_MS(10);
+        trans_role_scan_cfg.creat_conn_interval = 12; /* 15 ms: quicker setup and switches */
+        trans_role_scan_cfg.creat_state_timeout_ms = 3000;
+        trans_client_set_midi_scan_connect_enable(1);
+        ble_gatt_client_scan_enable(1);
+        trans_role_timeout_add(TRANS_ROLE_AMP_ROUND_MS);
+        return;
+    }
+    trans_role_scan_cfg.scan_interval = ADV_SCAN_MS(24);
+    trans_role_scan_cfg.scan_window = ADV_SCAN_MS(8);
+    trans_role_scan_cfg.creat_conn_interval = (6 * 4);
+    trans_role_scan_cfg.creat_state_timeout_ms = 8000;
 
     //printf("[ROLE] Enabling MIDI scan and connection...\n");
     trans_client_set_midi_scan_connect_enable(1);
@@ -458,6 +483,10 @@ static void trans_role_enter_central(void)
 static void trans_role_enter_peripheral(void)
 {
     if (!trans_role_enabled) {
+        return;
+    }
+    if (md400_mustang_mode()) {
+        trans_role_enter_central();
         return;
     }
     trans_role_mode = TRANS_ROLE_MODE_PERIPHERAL;
@@ -509,6 +538,16 @@ static void trans_role_start(void)
     trans_role_enter_peripheral();
 }
 
+/* The pedal entered or left Mustang mode. An existing connection stays. */
+static void trans_role_mode_changed(void)
+{
+    trans_role_amp_rounds = 0;
+    if (trans_role_enabled && !trans_comm_connected_handle &&
+        (ble_gatt_client_get_work_state() != BLE_ST_CREATE_CONN)) {
+        trans_role_enter_peripheral();
+    }
+}
+
 static void trans_role_stop(void)
 {
     printf("\n[ROLE] ========== Stopping Role Switch Mechanism ==========\n");
@@ -532,6 +571,7 @@ static void trans_role_on_connected(void)
     printf("[ROLE] Stopping role switch mechanism...\n");
 
     trans_role_timeout_del();
+    trans_role_amp_rounds = 0; /* look hard again if the amp goes away */
     trans_client_set_midi_scan_connect_enable(0);
     ble_gatt_client_scan_enable(0);
     ble_gatt_server_adv_enable(0);
@@ -7446,6 +7486,18 @@ static void md400_daw_timer_tick(void *priv)
  * Switches 1+2 / 3+4 together: previous / next preset. Knob 1: browse presets.
  * Knobs 2-4: gain, volume, treble of the current sound, not saved.
  * EDIT: swap the switch layout. EDIT twice: normal MIDI mode and settings. */
+u8 md400_mustang_mode(void)
+{
+    return md400_mustang_active;
+}
+
+static void md400_mustang_link_refresh(void)
+{
+#if (CONFIG_BT_GATT_CLIENT_NUM && CONFIG_BT_GATT_SERVER_NUM)
+    trans_role_mode_changed();
+#endif
+}
+
 static void md400_mustang_enter(void)
 {
     u8 i;
@@ -7464,6 +7516,7 @@ static void md400_mustang_enter(void)
     md400_display_mustang_set_active(1);
     trans_mustang_names(md400_display_mustang_names());
     md400_led_sync();
+    md400_mustang_link_refresh();
 }
 
 static void md400_mustang_leave(void)
@@ -7477,6 +7530,7 @@ static void md400_mustang_leave(void)
     md400_display_mustang_set_active(0);
     md400_sync_ms32_encoder_runtime_values();
     md400_ui_display_sync();
+    md400_mustang_link_refresh();
 }
 
 static void md400_mustang_gesture(u8 event, u8 control)
