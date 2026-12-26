@@ -5,8 +5,8 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 
 **[Update page](https://swamp82.github.io/NextFootMMP/)**
 
-> **Experimental.** The amp messages are tested on a PC against documented bytes.
-> The firmware has not been confirmed on a real pedal and amp yet.
+> **Unofficial.** Confirmed working on one real Nexfoot and Mustang Micro Plus in December 2026
+> (version mmp-0.1.3). You install it at your own risk.
 
 ![The pedal's screen: preset 1, Driven Deluxe, with a tile for each effect](site/screen-effects.png)
 
