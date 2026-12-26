@@ -16,7 +16,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 2. Turn on the amp, then the pedal. It shows a welcome screen for two seconds and looks for the amp;
    the preset number and name appear once it is connected.
 
-![The welcome screen: a sound wave in the four switch colors](site/screen-welcome.png)
+![The welcome screen: the Swamp Guitar Gear logo beside a sound wave in the four switch colors](site/screen-welcome.png)
 
 | Control | Effects layout | Presets layout |
 | --- | --- | --- |

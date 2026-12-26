@@ -8,6 +8,7 @@
 #ifndef MD400_MUSTANG_VIEW_H
 #define MD400_MUSTANG_VIEW_H
 #include "md400_mustang.h"
+#include "md400_mustang_logo.h"
 
 #define MV_BLACK  0x0000
 #define MV_WHITE  0xffff
@@ -24,7 +25,7 @@
 #define MV_TILE_H 56
 #define MV_TILE_W 74
 
-#define MV_WELCOME_STEPS 33 /* the words, then 32 bars */
+#define MV_WELCOME_STEPS 33 /* the words, then 32 strips of the logo */
 
 static const uint16_t mv_colors[4] = {0xfc60, 0x4d9f, 0x3f0c, 0xf6e6}; /* one per footswitch */
 
@@ -200,20 +201,37 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
     mv_center(x, MV_TILE_W, MV_TILE_Y + 32, state, 2, ink, fill);
 }
 
-/* Shown once at power-on: a sound wave grows from left to right in the switch colors.
- * Call with 0, 1, ... MV_WELCOME_STEPS - 1. */
+/* Five rows of the logo, starting at row y. */
+static void mv_logo_rows(uint16_t left, uint16_t top, uint8_t y)
+{
+    uint8_t end = (uint8_t)(y + 5), x, from;
+    for (; y < end; ++y) {
+        const uint8_t *row = mv_logo + y * (MV_LOGO_SIZE / 8);
+        for (x = 0; x < MV_LOGO_SIZE; ++x) {
+            if (!(row[x / 8] & (0x80 >> (x % 8)))) continue;
+            from = x;
+            while (x < MV_LOGO_SIZE && (row[x / 8] & (0x80 >> (x % 8)))) x++;
+            MV_FILL(left + from, top + y, x - from, 1, MV_WHITE);
+        }
+    }
+}
+
+/* Shown once at power-on: the logo is drawn from the top while a sound wave grows
+ * beside it in the switch colors. Call with 0, 1, ... MV_WELCOME_STEPS - 1. */
 static void mustang_welcome_paint(uint8_t step)
 {
-    static const uint8_t half[32] = {3, 5, 9, 6, 13, 20, 11, 7, 16, 26, 33, 21, 12, 24, 35, 28,
-                                     17, 30, 36, 23, 14, 27, 19, 10, 22, 15, 8, 12, 18, 9, 5, 3};
+    static const uint8_t half[16] = {4, 9, 16, 10, 20, 30, 18, 26, 32, 21, 28, 15, 22, 11, 7, 3};
     uint8_t i;
     if (!step) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
-        mv_center(0, 320, 16, "WELCOME", 6, MV_WHITE, MV_BLACK);
-        mv_center(0, 320, 70, "MUSTANG MICRO PLUS", 2, MV_GRAY, MV_BLACK);
+        mv_center(168, 148, 20, "WELCOME", 3, MV_WHITE, MV_BLACK);
+        mv_center(168, 148, 54, "MUSTANG", 2, MV_GRAY, MV_BLACK);
+        mv_center(168, 148, 74, "MICRO PLUS", 2, MV_GRAY, MV_BLACK);
     } else if (step < MV_WELCOME_STEPS) {
-        i = (uint8_t)(step - 1);
-        MV_FILL(i * 10 + 2, 132 - half[i], 6, 2 * half[i], mv_colors[i / 8]);
+        mv_logo_rows(4, 8, (uint8_t)((step - 1) * 5));
+        if (step & 1) return;
+        i = (uint8_t)(step / 2 - 1);
+        MV_FILL(171 + i * 9, 132 - half[i], 6, 2 * half[i], mv_colors[i / 4]);
     }
 }
 
