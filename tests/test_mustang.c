@@ -412,6 +412,70 @@ static void models(void)
     amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", "") && is_model(3, "MOD", "HALL"));
 }
 
+static void amp_saved(uint8_t slot, const char *name)
+{
+    uint8_t b[24], n = 0, k = (uint8_t)strlen(name);
+    if (slot) { b[n++] = 0x08; b[n++] = slot; }
+    b[n++] = 0x12; b[n++] = k; memcpy(b + n, name, k); n = (uint8_t)(n + k);
+    amp_reply(13, b, n, 117, 0);
+}
+static int saves(uint32_t limit) /* how many go out, with the last left in out */
+{
+    int count = 0;
+    uint32_t end = now + limit;
+    static uint8_t kept[MUSTANG_PACKET_MAX];
+    for (; now != end; now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_SAVE) { count++; memcpy(kept, out, sizeof(kept)); }
+        mustang_sent(&s, now);
+    }
+    memcpy(out, kept, sizeof(kept));
+    return count;
+}
+static void saving(void)
+{
+    static uint8_t window[MUSTANG_WINDOW];
+    mustang_view_t v;
+    int i;
+    start(5000); s.names = names; s.window = window; amp_slot(99);
+    memcpy(names[99], "Editor test     ", MUSTANG_NAME_LEN);
+    pump(600); amp_doc(doc_amp, sizeof(doc_amp), 117);
+    CHECK(!saves(20000)); /* never by itself */
+    mustang_swap(&s, 1, 1, now); mustang_view(&s, &v); CHECK(v.swapped && !v.save);
+    CHECK(!saves(100));
+    /* Only after the amp confirms the effect; once; with the reference's bytes. */
+    mustang_save(&s, now); CHECK(!saves(600)); mustang_view(&s, &v); CHECK(v.save == 1);
+    amp_swap("mod", "ACD_Vibratone"); CHECK(saves(1000) == 1);
+    CHECK(is_hex((uint8_t)(out[2] + 3), "3500130a112a0f0a0b456469746f7220746573741063"));
+    mustang_save(&s, now); CHECK(!saves(500));
+    amp_saved(98, "Other"); mustang_view(&s, &v); CHECK(v.save == 1); /* another preset's answer */
+    amp_saved(99, "Editor test"); mustang_view(&s, &v); CHECK(v.save == 2 && !v.swapped);
+    CHECK(!saves(MUSTANG_SAVE_SHOW_MS + 100)); mustang_view(&s, &v); CHECK(!v.save);
+    /* No answer: said so, and not repeated. */
+    mustang_swap(&s, 1, 1, now); amp_swap("mod", "ACD_Vibratone"); s.swap_pending = 0;
+    mustang_save(&s, now); CHECK(saves(1000) == 1); CHECK(!saves(3100)); mustang_view(&s, &v); CHECK(v.save == 3 && v.swapped);
+    CHECK(!saves(10000));
+    /* The amp refuses the effect: nothing is saved. */
+    amp_doc(doc_amp, sizeof(doc_amp), 117); mustang_swap(&s, 1, 1, now); mustang_save(&s, now);
+    CHECK(!saves(3000)); CHECK(!s.save || s.save == 3);
+    /* Another preset before it went out, here or on the amp: nothing is saved. */
+    for (i = 0; i < 2; ++i) {
+        saves(5000); amp_doc(doc_amp, sizeof(doc_amp), 117); s.models_seen = 1; s.save = 0;
+        mustang_swap(&s, 1, 1, now); mustang_save(&s, now); CHECK(s.save == 1);
+        if (i) amp_slot(50); else { mustang_select(&s, 40); CHECK(!saves(300)); amp_slot(40); }
+        CHECK(!s.save && !s.swapped && !saves(5000));
+    }
+    /* Not while muted, without a name, or while a preset loads. */
+    mustang_quiet(&s, 1); mustang_save(&s, now); CHECK(s.save == 3 && !saves(5000)); mustang_quiet(&s, 0); saves(3000);
+    memset(names[50], ' ', MUSTANG_NAME_LEN); mustang_save(&s, now); CHECK(s.save == 3 && !saves(5000));
+    memcpy(names[50], "CAF?", 4); mustang_save(&s, now); CHECK(s.save == 3 && !saves(5000));
+    memcpy(names[50], "A   ", 4); s.resume = 51; mustang_save(&s, now); CHECK(!saves(5000) && s.save != 2); s.resume = 0;
+    mustang_select(&s, 3); mustang_save(&s, now); CHECK(s.save == 3); amp_slot(3); CHECK(!saves(5000));
+    /* The first preset keeps its zero, and the longest name fits. */
+    amp_slot(0); memcpy(names[0], "ABCDEFGHIJKLMNOP", MUSTANG_NAME_LEN); mustang_save(&s, now); CHECK(saves(2000) == 1);
+    CHECK(out[2] == 24 && out[8] == 16 && out[25] == 0x10 && out[26] == 0);
+    amp_saved(0, "ABCDEFGHIJKLMNOP"); CHECK(s.save == 2);
+}
+
 /* Another effect in the same place. */
 static void swaps(void)
 {
@@ -813,7 +877,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps();
+    dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps(); saving();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

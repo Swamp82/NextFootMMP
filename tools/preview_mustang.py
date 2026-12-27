@@ -101,6 +101,7 @@ int main(void)
     models[0] = 11; models[1] = 13; models[2] = 255; models[3] = 23; show("984-models.ppm", &d, 2, 0, 41, 0, 15, 11, 0, "SURF    TWANG   ");
     show("985-change.ppm", &d, 2, 8, 41, 0, 15, 11, 0, "SURF    TWANG   ");
     models[2] = 18; show("986-changed.ppm", &d, 2, 8, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    show("986a-ask.ppm", &d, 2, 9, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("987-tone.ppm", &d, 2, 3, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);

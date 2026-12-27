@@ -785,6 +785,20 @@ void trans_mustang_swap(u8 effect, int clicks)
     local_irq_enable();
 }
 
+u8 trans_mustang_is_swapped(void)
+{
+    return trans_mustang_ready && trans_mustang.swapped;
+}
+
+void trans_mustang_save(void)
+{
+    u32 now = sys_timer_get_ms();
+
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_save(&trans_mustang, now);
+    local_irq_enable();
+}
+
 void trans_mustang_last(void)
 {
     local_irq_disable();

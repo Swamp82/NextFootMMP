@@ -28,6 +28,8 @@
 #define MUSTANG_NONE          0xff
 #define MUSTANG_PACKET_MAX    48
 #define MUSTANG_SWAP_SETTLE_MS 200 /* swap only to the effect where the knob stops */
+#define MUSTANG_SAVE_MS       4000 /* no answer by then: say it was not saved */
+#define MUSTANG_SAVE_SHOW_MS  1500
 #define MUSTANG_SWAP_CHECK_MS 1000 /* not confirmed by then: read the preset again */
 #define MUSTANG_CC_NEXT       102
 #define MUSTANG_CC_PREV       103
@@ -102,6 +104,7 @@ enum {
     MUSTANG_SEND_MODELS,
     MUSTANG_SEND_TEMPO_READ,
     MUSTANG_SEND_SWAP,
+    MUSTANG_SEND_SAVE,
 };
 
 enum { /* reply parser */
@@ -121,7 +124,7 @@ typedef struct {
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
                        * 4 favorites, 5 editing them,
                        * 6 tuner and mute, 7 asking whether to save the favorites,
-                       * 8 effects, with knobs that swap them */
+                       * 8 effects, with knobs that swap them, 9 asking whether to save them */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
@@ -143,6 +146,8 @@ typedef struct {
     uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
     uint8_t favorite_note;   /* bit per favorite: just stored */
     uint8_t favorite_failed; /* ... but could not be saved */
+    uint8_t swapped;         /* an effect was swapped and not saved */
+    uint8_t save;            /* 1 saving to the amp, 2 saved, 3 not saved */
     uint8_t quiet;           /* tuner and mute asked for */
     uint8_t muted;           /* the volume is down */
     uint8_t tuner_on;        /* the amp says its tuner is on */
@@ -228,6 +233,10 @@ typedef struct {
     uint8_t models_tries;
     uint8_t swap_pending;   /* bit per effect: put models[] in place */
     uint8_t swap_wait;      /* ... sent, not confirmed */
+    uint8_t swapped;        /* since the preset was chosen or saved */
+    uint8_t save;           /* as in the view */
+    uint8_t save_sent;
+    uint32_t save_ms;
     uint32_t swap_ms;
     uint32_t models_ms;
     uint8_t *window;        /* caller's MUSTANG_WINDOW bytes, or 0: no effect names */
@@ -353,7 +362,8 @@ static inline void mustang_models_forget(mustang_t *s)
     s->models_seen = s->models_tries = 0;
     s->doc_step = 8; /* one that is arriving is for the old preset */
     s->doc_left = 0;
-    s->swap_pending = s->swap_wait = 0;
+    s->swap_pending = s->swap_wait = s->swapped = 0;
+    if (s->save == 1 && !s->save_sent) s->save = 0; /* it was for the old preset */
 }
 
 /* Another effect in the same place, one per click. Like the knobs, this changes
@@ -374,6 +384,28 @@ static inline void mustang_swap(mustang_t *s, uint8_t effect, int clicks, uint32
     s->models[effect] = model;
     s->swap_pending |= (uint8_t)(1u << effect);
     s->swap_ms = now;
+    s->swapped = 1;
+}
+
+/* Length of the current preset's name without the spaces after it. 0 if it isn't
+ * known exactly: '?' may stand for a letter that saving would then lose. */
+static inline uint8_t mustang_name_length(const mustang_t *s)
+{
+    uint8_t n = MUSTANG_NAME_LEN;
+    if (!s->names || s->slot >= MUSTANG_PRESETS || memchr(s->names[s->slot], '?', n)) return 0;
+    while (n && (!s->names[s->slot][n - 1] || s->names[s->slot][n - 1] == ' ')) n--;
+    return n;
+}
+
+/* Store the sound that is loaded over the current preset. Only ever on request:
+ * this replaces what the amp had there. */
+static inline void mustang_save(mustang_t *s, uint32_t now)
+{
+    if (s->save == 1) return;
+    s->save = s->slot < MUSTANG_PRESETS && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE &&
+              !s->quiet && mustang_name_length(s) ? 1 : 3;
+    s->save_sent = 0;
+    s->save_ms = now;
 }
 
 static inline void mustang_select(mustang_t *s, uint8_t slot)
@@ -639,6 +671,19 @@ static inline uint8_t mustang_swap_packet(uint8_t effect, uint8_t model, uint8_t
     return (uint8_t)(n + size);
 }
 
+/* currentPresetSaveRequest: the name, and the preset's own number. */
+static inline uint8_t mustang_save_packet(const mustang_t *s, uint8_t *out)
+{
+    uint8_t name = mustang_name_length(s), body = (uint8_t)(2 + name + 2), n = 0;
+    out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 4);
+    out[n++] = 0x0a; out[n++] = (uint8_t)(body + 2);
+    out[n++] = 0x2a; out[n++] = body;
+    out[n++] = 0x0a; out[n++] = name;
+    memcpy(out + n, s->names[s->slot], name); n = (uint8_t)(n + name);
+    out[n++] = 0x10; out[n++] = s->slot;
+    return n;
+}
+
 /* The new effect comes with its own settings. */
 static inline void mustang_swapped(mustang_t *s, uint8_t effect)
 {
@@ -677,6 +722,8 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     uint8_t i;
 
     s->sending = MUSTANG_SEND_NOTHING;
+    if (s->save == 1 && now - s->save_ms >= MUSTANG_SAVE_MS) { s->save = 3; s->save_ms = now; }
+    else if (s->save > 1 && now - s->save_ms >= MUSTANG_SAVE_SHOW_MS) s->save = 0;
     if (s->eq_turned) { s->eq_turned = 0; s->eq_ms = now; }
     if (s->tap_used && now - s->tap_ms > MUSTANG_TAP_END_MS) s->tap_used = s->tap_count = 0;
     if (s->tap_open && s->tap_time == MUSTANG_NONE && !s->tap_ask && now - s->tap_asked_ms >= MUSTANG_READ_MS)
@@ -726,6 +773,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     if (s->swap_wait && !s->swap_pending && now - s->swap_ms >= MUSTANG_SWAP_CHECK_MS) {
         for (i = 0; i < MUSTANG_EFFECTS; ++i) if (s->swap_wait & (1u << i)) mustang_swapped(s, i);
         s->swap_wait = s->models_seen = s->models_tries = 0;
+        if (s->save == 1 && !s->save_sent) { s->save = 3; s->save_ms = now; } /* not the sound that was asked for */
     }
     for (i = 0; i < MUSTANG_EFFECTS; ++i) {
         if (s->effect_pending & (1u << i)) {
@@ -749,6 +797,12 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         s->sending = MUSTANG_SEND_DELAY;
         s->delay_pending = 0;
         return mustang_set_packet("delay", mustang_times[s->tap_time], mustang_float(s->delay_ms, 1000), out);
+    }
+    /* After everything that belongs in the preset has gone out. */
+    if (s->save == 1 && !s->save_sent && !s->swap_pending && !s->swap_wait && !s->effect_pending &&
+        !s->dial_pending && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
+        s->sending = MUSTANG_SEND_SAVE;
+        return mustang_save_packet(s, out);
     }
     for (i = 0; i < MUSTANG_TIMES; ++i) {
         if (s->tap_ask & (1u << i)) {
@@ -851,6 +905,11 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         break;
     case MUSTANG_SEND_EQ_READ: /* once; turning the knob asks again */
         s->eq_check = 0;
+        break;
+    case MUSTANG_SEND_SAVE: /* never sent again by itself */
+        s->save_sent = 1;
+        s->save_ms = now;
+        if (!delivered) s->save = 3;
         break;
     case MUSTANG_SEND_SWAP:
         s->swap_wait |= (uint8_t)(1u << arg);
@@ -1145,6 +1204,11 @@ static inline void mustang_reply(mustang_t *s)
         memset(name, 0, MUSTANG_NAME_LEN);
         for (i = 0; i < size[1] && i < MUSTANG_NAME_LEN; ++i) name[i] = mustang_printable(p[text[1] + i]);
         s->names_rev++;
+        if (s->save == 1 && (s->save_sent || s->sending == MUSTANG_SEND_SAVE) && first == s->slot) {
+            s->save = 2;
+            s->save_ms = s->rx_ms;
+            if (!s->swap_pending && !s->swap_wait) s->swapped = 0;
+        }
     }
 }
 
@@ -1354,6 +1418,8 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->tap_none = s->tap_none;
     v->delay_ms = s->delay_ms;
     v->mod_ms = s->mod_ms;
+    v->swapped = s->swapped;
+    v->save = s->save;
     v->beat_ms = s->tap_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
     v->favorite_edit = MUSTANG_NONE;

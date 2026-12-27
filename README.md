@@ -58,7 +58,9 @@ When changing effects, each knob goes through the effects for its own place: 11 
 Choosing the preset again brings back its own effects.
 In tap tempo every switch sets the delay time, from the average of the last four gaps. It closes
 five seconds after the last tap, or with EDIT.
-Nothing is saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
+If you changed an effect, leaving asks SAVE TO AMP?: A or B is yes, C or D is no, and EDIT goes back. YES replaces the
+preset stored in the amp with everything you hear now, including gain, volume, tone and delay time. The pedal can't undo it.
+Nothing else is ever saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
 
 On the normal screens, and with the amp connected, MIDI on any channel also controls it:
 Program Change 0 to 99 selects preset 1 to 100, CC 102 and 103 step to the next and previous
