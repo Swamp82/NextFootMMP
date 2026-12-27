@@ -151,6 +151,8 @@ u8 trans_mustang_is_quiet(void);
 void trans_mustang_select(u8 slot);
 void trans_mustang_dial(u8 dial, int clicks);
 void trans_mustang_expression(u8 value);
+void trans_mustang_pedals(u8 *pedals);
+u8 trans_mustang_pedal_assign(u8 knob); /* as mustang_pedal_assign() */
 void trans_mustang_tap_open(u8 open);
 void trans_mustang_tap(u8 effect);
 void trans_mustang_tap_turn(u8 effect, int clicks);

@@ -119,7 +119,7 @@ int md400_preset_storage_read(u16 id, void *data, u16 len)
 {
     int r, attempt;
     u32 epoch;
-    if (id >= 250 && id <= 252) { /* journal only: controller apps, Mustang favourites */
+    if (id >= 250 && id <= 253) { /* journal only: controller apps, Mustang favourites */
         if (ready <= 0) return MD400_FS_IO;
         return md400_fs_get(&store, id, data, len);
     }
@@ -141,7 +141,7 @@ int md400_preset_storage_read(u16 id, void *data, u16 len)
 int md400_preset_storage_write(u16 id, void *data, u16 len)
 {
     int r;
-    if (!preset_id(id) && (id < 250 || id > 252)) return syscfg_write(id, data, len);
+    if (!preset_id(id) && (id < 250 || id > 253)) return syscfg_write(id, data, len);
     if (ready <= 0) return ready ? ready : MD400_FS_IO;
     os_mutex_pend(&lock, 0);
     write_epoch++;

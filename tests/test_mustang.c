@@ -990,6 +990,64 @@ static void storm(void)
     }
 }
 
+/* How many times the pedal's setting was sent in the next while; out keeps the last. */
+static int pedal_sent(uint32_t limit)
+{
+    int count = 0; uint32_t end = now + limit; uint8_t last[MUSTANG_PACKET_MAX];
+    for (; now != end; now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_PEDAL) { count++; memcpy(last, out, sizeof(last)); }
+        CHECK(!(s.sending == MUSTANG_SEND_DIAL && s.sending_arg == 1) || !mustang_pedal(&s) || s.vol_out == s.dials[1]);
+        mustang_sent(&s, now);
+    }
+    if (count) memcpy(out, last, sizeof(last));
+    return count;
+}
+static void pedal(void)
+{
+    static uint8_t window[MUSTANG_WINDOW], pedals[MUSTANG_PRESETS];
+    mustang_view_t v;
+    int i, k, before, value;
+    for (i = 1; i <= MUSTANG_MODELS; ++i) for (k = 0; k < 4; ++k) if (i > mustang_model_first[k] && i <= mustang_model_first[k + 1]) CHECK(mustang_model_effect((uint8_t)i) == k);
+    for (i = 1; i <= (int)(sizeof(mustang_settings) / sizeof(mustang_settings[0])); ++i) {
+        CHECK(i < 64);
+        for (before = -9999, k = 0; k < 128; ++k) { value = mustang_pedal_value((uint8_t)i, (uint8_t)k); if (value < before) break; before = value; }
+        CHECK(k == 128 && before == mustang_units[mustang_settings[i - 1].unit].max);
+        CHECK(mustang_pedal_value((uint8_t)i, 0) == mustang_units[mustang_settings[i - 1].unit].min);
+    }
+    CHECK(!mustang_pedal_valid(0) && !mustang_pedal_valid(255) && !mustang_pedal_valid(2) && mustang_pedal_valid(1) && !mustang_pedal_valid(64) && mustang_pedal_valid(64 | 20));
+    memset(&s, 0, sizeof(s)); start(5000); s.names = names; s.window = window; amp_slot(4); s.pedals = pedals;
+    pump(300); amp_doc(doc_amp, sizeof(doc_amp), 117); amp_dial(1, -20.0f, 1); amp_answers(6000);
+    s.models[1] = 13; mustang_settings_open(&s, 1); amp_answers(600);
+    /* Not touched yet: assigning sends nothing. */
+    CHECK(mustang_pedal_assign(&s, 3) == 1 && pedals[4] == (64 | 20)); CHECK(pedal_sent(1000) == 0);
+    mustang_expression(&s, 127); CHECK(pedal_sent(200) == 1);
+    CHECK(!memcmp(out + 10, "mod", 3) && !memcmp(out + 15, "fdbklvl", 7) && !memcmp(out + 23, "\x66\x66\x66\x3f", 4)); /* 0.9 */
+    mustang_view(&s, &v); CHECK(v.pedal == (64 | 20) && v.pedal_here && v.dials[5] == 90 && !v.swapped); /* capped, and on screen */
+    mustang_expression(&s, 0); CHECK(pedal_sent(200) == 1 && s.set_values[3] == 0); CHECK(pedal_sent(3000) == 0);
+    CHECK(mustang_volume(&s) == s.dials[1]); /* no longer a volume pedal here */
+    for (i = 0, k = 0; k < 100; ++k) { mustang_expression(&s, (uint8_t)k); i += pedal_sent(10); }
+    CHECK(i > 5 && i <= 21); /* spaced while it moves */
+    pedal_sent(200); CHECK(s.ped_out == mustang_pedal_value(20, 99));
+    /* The knob still works until the foot moves again. */
+    amp_answers(1500); mustang_setting(&s, 3, -2); CHECK(pedal_sent(500) == 0); mustang_expression(&s, 50); CHECK(pedal_sent(200) == 1);
+    /* Radio busy: tried again. */
+    mustang_expression(&s, 90); for (k = 0; k < 200 && !(mustang_next(&s, now, out) && s.sending == MUSTANG_SEND_PEDAL); ++k, now += 2) if (s.sending) mustang_sent(&s, now);
+    CHECK(k < 200); mustang_failed(&s, now); CHECK(pedal_sent(200) == 1);
+    /* Another effect without that setting: nothing is sent; with it: sent once it is in place. */
+    s.models[1] = 12; pump(2); CHECK(pedal_sent(500) == 0); mustang_view(&s, &v); CHECK(v.pedal && !v.pedal_here);
+    s.models_seen = 1; mustang_swap(&s, 1, 1, now); CHECK(pedal_sent(600) == 0); amp_swap("mod", mustang_models[s.models[1] - 1].id); CHECK(pedal_sent(300) == 1);
+    /* Another preset has a volume pedal, and it comes back with this one. */
+    mustang_select(&s, 7); CHECK(pedal_sent(100) == 0); amp_slot(7); pump(300); amp_dial(1, -20.0f, 1); s.models[1] = 13;
+    CHECK(pedal_sent(500) == 0 && s.vol_out == mustang_volume(&s) && s.vol_out < -200);
+    mustang_select(&s, 4); pump(100); amp_slot(4); CHECK(pedal_sent(300) == 0); amp_dial(1, -20.0f, 1); s.models[1] = 13; CHECK(pedal_sent(300) == 1); CHECK(mustang_volume(&s) == -200);
+    /* The same switch again: volume. Loud settings are refused, empty places ignored. */
+    s.models_seen = 1; mustang_settings_open(&s, 1); amp_answers(1500); CHECK(mustang_pedal_assign(&s, 3) == 2 && !pedals[4]); CHECK(volume_sent(300) < -200);
+    s.models[0] = 1; mustang_settings_open(&s, 0); CHECK(mustang_pedal_assign(&s, 1) == 3 && !pedals[4]); CHECK(mustang_pedal_assign(&s, 0) == 1);
+    s.models[0] = 5; pump(2); mustang_settings_open(&s, 0); CHECK(mustang_pedal_assign(&s, 3) == 0 && pedals[4] == 1);
+    mustang_reset(&s, now); CHECK(s.pedals == pedals);
+    memset(&s, 0, sizeof(s));
+}
+
 int main(void)
 {
     static const char *const hello[] = {"3500021a00", "3500040a023a00", "3500040a027200",
@@ -1085,7 +1143,7 @@ int main(void)
     screen_state();
     dials(); tone(); favorites(); expression(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
     eq_knob();
-    tempo(); tempos();
+    tempo(); tempos(); pedal();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

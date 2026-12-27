@@ -118,10 +118,20 @@ static void mv_dial(const mustang_view_t *v, char line[2][9])
     static const char *const eqs[MUSTANG_EQS] = {"FLAT    ", "BRIGHT-1", "BRIGHT-2", "LOW -1  ", "LOW -2  ",
                                                  "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
     uint8_t i = (uint8_t)(v->dial - 1), n, k;
+    if (i > 3) { /* what holding a switch did: 5 assigned, 6 volume, 7 not allowed, 8 not stored */
+        mv_split(i == 4 ? "PEDAL   SET" : i == 5 ? "PEDAL:  VOLUME" : i == 6 ? "NOT FOR PEDAL" : "NOT     SAVED", line);
+        return;
+    }
     memcpy(line[1], "--      ", 9);
     if (i == 3) {
         uint8_t percent = (uint8_t)((v->exp * 100 + 63) / 127);
         memcpy(line[0], "PEDAL   ", 9);
+        if (v->pedal) {
+            const char *label = mustang_settings[(v->pedal & 63) - 1].label;
+            for (k = 0; k < 6; ++k) line[0][k] = ' ';
+            for (k = 0; label[k]; ++k) line[0][k] = label[k];
+            if (!v->pedal_here) { memcpy(line[1], "NOT HERE", 9); return; }
+        }
         memset(line[1], ' ', 8);
         n = 0;
         if (percent >= 100) line[1][n++] = '1';
@@ -301,7 +311,10 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         }
         mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, v->layout == 10 && !at ? MV_DARK : mv_colors[i]);
         if (v->layout == 10 && !at) return;
-        mv_center(x, MV_TILE_W, v->layout == 10 ? MV_TILE_Y + 4 : MV_TILE_Y + 7, at ? mustang_settings[at - 1].label : tones[i], 2, mv_colors[i], MV_BLACK);
+        if (at && v->pedal == ((v->set_model ? mustang_model_effect(v->set_model) : 0) << 6 | at)) { /* the pedal has it */
+            MV_FILL(x, MV_TILE_Y, MV_TILE_W, 20, mv_colors[i]);
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 4, mustang_settings[at - 1].label, 2, MV_BLACK, mv_colors[i]);
+        } else mv_center(x, MV_TILE_W, v->layout == 10 ? MV_TILE_Y + 4 : MV_TILE_Y + 7, at ? mustang_settings[at - 1].label : tones[i], 2, mv_colors[i], MV_BLACK);
         mv_tone(v, i);
         return;
     }
@@ -420,7 +433,7 @@ static const char *mv_hint(const mustang_view_t *v)
         "EDIT: KEEP EDITING",
         "TURN: CHANGE EFFECT   PRESS: SETTINGS   EDIT: EXIT",
         "SAVE REPLACES THIS PRESET IN THE AMP",
-        "TURN: ADJUST   EDIT: NEXT PAGE OR EFFECT",
+        "TURN: ADJUST   HOLD SWITCH: PEDAL   EDIT: NEXT",
     };
     if (v->link != MUSTANG_LINK_READY || v->layout > 10) return hints[6];
     if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
@@ -437,7 +450,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t quiet = area || (v->layout == 6 && (d->v.muted != v->muted || d->v.tuner_on != v->tuner_on));
     uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout == 10 ? 3 : v->layout >= 8 ? 2 : 0;
     uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 10 ? 3 : d->v.layout >= 8 ? 2 : 0;
-    uint8_t page = v->layout == 10 && (d->v.set_model != v->set_model || d->v.set_page != v->set_page);
+    uint8_t page = v->layout == 10 && (d->v.set_model != v->set_model || d->v.set_page != v->set_page || d->v.pedal != v->pedal);
     uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && (d->v.tap_none != v->tap_none || d->v.dial_known != v->dial_known || d->v.tap_at != v->tap_at ||
                                        memcmp(d->v.dials, v->dials, sizeof(v->dials))));
 
@@ -464,7 +477,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
     if (link || was != is || tap || quiet || page || (v->layout == 2 && (d->v.delay_ms != v->delay_ms || d->v.mod_ms != v->mod_ms || d->v.hall_ms != v->hall_ms)) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
-        (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq || d->v.exp != v->exp ||
+        (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq || d->v.exp != v->exp || d->v.pedal != v->pedal || d->v.pedal_here != v->pedal_here ||
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link || quiet) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);

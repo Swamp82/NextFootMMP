@@ -40,7 +40,7 @@ These work on all three screens:
 | Knob 1 | browse presets |
 | Knob 2 / 3 | gain / volume |
 | Knob 4 | the amp's EQ: 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost |
-| Expression pedal | volume, see below |
+| Expression pedal | volume, or an effect setting you choose; see below |
 | Hold A | mute |
 | Hold B | edit favourites |
 | Hold C | tap tempo |
@@ -55,11 +55,26 @@ These work on all three screens:
 
 ### Expression pedal
 
-An expression pedal in the EXP jack is a volume pedal. Toe down is the volume set by knob 3, never louder, and heel down is
+An expression pedal in the EXP jack is a volume pedal until you give it something else to do. Toe down is the volume set by knob 3, never louder, and heel down is
 -40 dB, almost silent. The screen shows PEDAL and its position. It starts working once you move it, and an empty jack
 changes nothing. It also works while tapping a tempo or editing. SAVE stores the preset's own volume, not the pedal's
 position, so the sound goes to full volume for a moment while saving. If you switch the foot controller off with the heel
 down, the amp stays quiet: choose a preset to get its volume back.
+
+**To control an effect instead,** choose the preset, hold D twice and press a switch to open that effect's settings. Then
+hold the switch under a setting for a second: its name lights up, and the pedal controls it. Hold it again to give the pedal
+its volume back.
+
+![Tape delay settings with feedback given to the pedal](site/screen-pedal.png)
+
+- Each preset has its own choice, one setting at a time. It's kept in the foot controller, so it survives switching off, and
+  there's no need to SAVE to the amp. It belongs to the preset's number.
+- Heel to toe goes through the setting's whole range, such as 0 to 10 for depth. Delay feedback stops at 9.0.
+- Until you move the pedal after switching on, the preset plays as it is stored.
+- Settings that only make the sound louder can't be chosen, to protect your ears: a stomp's level or output, and the EQ
+  stomp. The pedal says NOT FOR PEDAL.
+- If you change that effect for one without the setting, the pedal does nothing in that preset and says NOT HERE.
+- SAVE stores the setting where your foot has it.
 
 If the pedal doesn't reach silent or full volume, or works backwards, calibrate it on the normal Nexfoot screens:
 
@@ -112,6 +127,7 @@ one you stop at, with that effect's own settings. Press a switch to adjust its e
 | A | SAVE to the amp straight away, and stay |
 | B, C | ask before leaving |
 | D | BACK to choosing effects |
+| Hold a switch | give the setting above it to the expression pedal, or take it back |
 
 Delay feedback stops at 9.0, so it can't run away. The compressor has no settings here.
 

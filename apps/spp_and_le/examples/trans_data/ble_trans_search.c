@@ -774,6 +774,22 @@ void trans_mustang_expression(u8 value)
     local_irq_enable();
 }
 
+void trans_mustang_pedals(u8 *pedals)
+{
+    local_irq_disable();
+    trans_mustang.pedals = pedals;
+    local_irq_enable();
+}
+
+u8 trans_mustang_pedal_assign(u8 knob)
+{
+    u8 did = 0;
+    local_irq_disable();
+    if (trans_mustang_ready) did = mustang_pedal_assign(&trans_mustang, knob);
+    local_irq_enable();
+    return did;
+}
+
 void trans_mustang_select(u8 slot)
 {
     local_irq_disable();
