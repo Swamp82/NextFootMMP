@@ -83,6 +83,7 @@ static att_op_type_e trans_mustang_write_op;
 static volatile u8 trans_mustang_ready;
 static mustang_t trans_mustang;
 static char (*trans_mustang_name_store)[MUSTANG_NAME_LEN];
+static u8 *trans_mustang_window; /* to unpack a preset in; without it the tiles keep their general names */
 
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
@@ -533,6 +534,7 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
             trans_mustang_request_handle && trans_mustang_response_handle) {
             mustang_reset(&trans_mustang, sys_timer_get_ms());
             trans_mustang.names = trans_mustang_name_store;
+            trans_mustang.window = trans_mustang_window;
             trans_mustang_ready = 1;
             printf("[MUSTANG] amp ready\r\n");
             break;
@@ -692,13 +694,21 @@ void trans_mustang_midi(const u8 *data, u16 len)
  * messages, because one of them asks for the names. */
 void trans_mustang_names(char *names)
 {
+    u8 *old = trans_mustang_window;
+    u8 *window = names ? (old ? old : malloc(MUSTANG_WINDOW)) : NULL;
+
     local_irq_disable();
+    trans_mustang_window = window;
     trans_mustang_name_store = (char (*)[MUSTANG_NAME_LEN])names;
     if (trans_mustang_ready) {
         mustang_reset(&trans_mustang, sys_timer_get_ms());
     }
     trans_mustang.names = trans_mustang_name_store;
+    trans_mustang.window = window;
     local_irq_enable();
+    if (old && !window) {
+        free(old);
+    }
 }
 
 void trans_mustang_view(mustang_view_t *view)

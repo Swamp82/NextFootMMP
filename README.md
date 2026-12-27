@@ -8,7 +8,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 > **Unofficial.** Confirmed working on one real Nexfoot and Mustang Micro Plus in December 2026
 > (version mmp-0.1.3). You install it at your own risk.
 
-![The pedal's screen: preset 1, Driven Deluxe, with a tile for each effect](site/screen-effects.png)
+![The pedal's screen: preset 42, Surf Twang, with the name of each effect above its switch](site/screen-effects.png)
 
 ## Use it
 
@@ -39,8 +39,10 @@ Knob changes other than the EQ are live only. Volume rises at most 1 dB at a tim
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
+The effects screen shows the name of each effect in the preset, or its general name (STOMP, MOD, DELAY, REVERB) until
+the amp has reported it.
 Tuner and mute turns the volume down to -40 dB and asks the amp to start its own tuner. The amp doesn't report
-the note, so read it on the amp. Any switch, or EDIT, brings the volume back.
+the note, so read it on the amp. The one amp tested muted but ignored the tuner request; the pedal then says MUTED. Any switch, or EDIT, brings the volume back.
 While editing favourites, each knob chooses the preset for its own place and loads it, so you hear it; a switch
 plays that place's choice. EDIT, or holding B again, asks whether to save: A or B is yes, C or D is no, and EDIT
 goes back to editing.
