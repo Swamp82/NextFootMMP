@@ -125,6 +125,9 @@ int main(void)
     show("9883-tap.ppm", &d, 2, 2, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     boost = 0; dial = 10; show("9884-off.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     dial = 11; show("9885-max.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   "); dial = 0;
+    show("9886-about.ppm", &d, 2, 11, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    show("9887-about-search.ppm", &d, 1, 11, 255, 0, 0, 0, 255, "");
+    show("9888-search.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
     show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);
     return bad || outside;

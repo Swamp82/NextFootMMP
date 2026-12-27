@@ -7604,11 +7604,14 @@ static void md400_mustang_tap_set(u8 on)
     trans_mustang_tap_open(on);
 }
 
+static u8 md400_mustang_about; /* the About screen is open */
+
 static void md400_mustang_leave(void)
 {
     if (!md400_mustang_active) {
         return;
     }
+    md400_mustang_about = 0;
     trans_mustang_quiet(0);
     trans_mustang_boost(0);
     trans_mustang_names(NULL, NULL); /* before the display reuses the buffer */
@@ -7798,6 +7801,13 @@ static void md400_mustang_swap_done(void)
 
 static void md400_mustang_gesture(u8 event, u8 control)
 {
+    if (md400_mustang_about) { /* any press closes it, and does nothing else */
+        if ((event == MD400_EVENT_ENCODER_SHORT) || (event == MD400_EVENT_ENCODER_LONG) ||
+            (event == MD400_EVENT_COMBO_SHORT) || (event == MD400_EVENT_COMBO_LONG)) {
+            md400_mustang_about = 0;
+        }
+        return;
+    }
     if (md400_mustang_tapping) { /* on the way down, for steady timing */
         if ((event == MD400_EVENT_ENCODER_PRESS) && (control >= 1) && (control <= MD400_ENCODER_COUNT)) {
             md400_mustang_knob = 0;
@@ -7888,6 +7898,12 @@ static void md400_mustang_gesture(u8 event, u8 control)
         }
         return;
     }
+    if ((event == MD400_EVENT_COMBO_LONG) && (control == 0x03)) {
+        md400_mustang_tone = 0;
+        md400_mustang_knob = 0;
+        md400_mustang_about = 1;
+        return;
+    }
     if ((control == 0x06) && ((event == MD400_EVENT_COMBO_SHORT) || (event == MD400_EVENT_COMBO_LONG))) {
         u8 did = trans_mustang_boost(1); /* only one of the two events comes per press */
         if (did) {
@@ -7964,7 +7980,7 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_ms32_set_encoder_value(encoder, 64);
         md400_daw_enc_prev[index] = 64;
     }
-    if (trans_mustang_is_quiet()) {
+    if (md400_mustang_about || trans_mustang_is_quiet()) {
         return;
     }
     if (md400_mustang_editing) {
@@ -8003,7 +8019,9 @@ static u8 md400_mustang_edit_key(u8 event)
 {
     if (md400_mustang_active) {
         if (event == MD400_EVENT_EDIT_SHORT) {
-            if (!md400_bt_user_enable_load()) {
+            if (md400_mustang_about) {
+                md400_mustang_about = 0;
+            } else if (!md400_bt_user_enable_load()) {
                 md400_bt_set_user_enable(1);
             } else if (trans_mustang_is_quiet()) {
                 trans_mustang_quiet(0);
@@ -8086,7 +8104,7 @@ void md400_mustang_view_get(mustang_view_t *view)
             md400_mustang_tone = (view->save == 2) ? 0 : 2; /* not saved: stay */
         }
     }
-    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
+    view->layout = md400_mustang_about ? MUSTANG_LAYOUT_ABOUT : view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_editing ? md400_mustang_draft : md400_mustang_favorites,
            sizeof(view->favorites));

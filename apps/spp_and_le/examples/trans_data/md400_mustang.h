@@ -46,6 +46,7 @@
 #define MUSTANG_ALL           ((1u << MUSTANG_ITEMS) - 1)
 #define MUSTANG_DIAL_GAP_MS   50   /* between changes while a knob turns */
 #define MUSTANG_DIAL_CHECK_MS 400  /* then read back what the amp kept */
+#define MUSTANG_LAYOUT_ABOUT  11
 #define MUSTANG_VOLUME_MAX    (-100) /* -10.0 dB: these are headphones */
 #define MUSTANG_BOOST         40     /* 4.0 dB louder for a solo, up to that limit */
 #define MUSTANG_MUTED         (-400) /* -40.0 dB, the lowest volume */

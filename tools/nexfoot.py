@@ -144,6 +144,11 @@ def build(args):
         compiler_hash = digest(compiler.read_bytes())
     bootstrap()
     prepare_stage()
+    label = (args.version or "local build")[:12]
+    if not re.fullmatch(r"[A-Za-z0-9 ._+-]+", label):
+        raise ValueError("invalid version")
+    (STAGE / "apps/spp_and_le/examples/trans_data/md400_version.h").write_text(
+        f'#define MUSTANG_VERSION "{label}"\n', encoding="utf-8")
     target = STAGE / "apps/spp_and_le/board/bd19"
     # Explicit targets skip 'all' and its inherited programmer post-script.
     # Keep pre-build sequential because the generated linker/config files

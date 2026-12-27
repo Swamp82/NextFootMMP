@@ -38,6 +38,7 @@ These work on all three screens:
 | --- | --- |
 | A+B / C+D together | previous / next preset |
 | B+C together | solo boost on / off |
+| Hold A+B together | About: version, origin and where to get updates |
 | Knob 1 | browse presets |
 | Knob 2 / 3 | gain / volume |
 | Knob 4 | the amp's EQ: 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost |
@@ -53,6 +54,13 @@ These work on all three screens:
   louder keeps its level.
 - **EQ** applies to every preset, like the amp's own EQ buttons. Other knob changes last until you choose a preset.
 - **General names** (STOMP, MOD, DELAY, REVERB) show until the amp has reported the effects.
+
+### About (hold A+B together)
+
+![About screen: version, who made it and where to get updates](site/screen-about.png)
+
+Shows the installed version, where the firmware comes from and the address for updates. It also works before the amp is
+connected. Any switch, or EDIT, closes it. The welcome screen shows the version too.
 
 ### Solo boost (B+C together)
 

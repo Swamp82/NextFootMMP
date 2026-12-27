@@ -10,6 +10,11 @@
 #include "md400_mustang.h"
 #include "md400_mustang_logo.h"
 
+#include "md400_version.h"
+
+#define MV_SITE_1 "swamp82.github.io" /* the update page, on two lines */
+#define MV_SITE_2 "/NextFootMMP"
+#define MV_ABOUT  MUSTANG_LAYOUT_ABOUT
 #define MV_BLACK  0x0000
 #define MV_WHITE  0xffff
 #define MV_GRAY   0x8410
@@ -409,6 +414,7 @@ static void mustang_welcome_paint(uint8_t step)
         mv_center(168, 148, 20, "WELCOME", 3, MV_WHITE, MV_BLACK);
         mv_center(168, 148, 54, "MUSTANG", 2, MV_GRAY, MV_BLACK);
         mv_center(168, 148, 74, "MICRO PLUS", 2, MV_GRAY, MV_BLACK);
+        mv_center(168, 148, 91, MUSTANG_VERSION, 1, MV_HINT_INK, MV_BLACK);
     } else if (step < MV_WELCOME_STEPS) {
         mv_logo_rows(4, 8, (uint8_t)((step - 1) * 5));
         if (step & 1) return;
@@ -451,16 +457,31 @@ static const char *mv_hint(const mustang_view_t *v)
         "SAVE REPLACES THIS PRESET IN THE AMP",
         "TURN: ADJUST   HOLD SWITCH: PEDAL   EDIT: NEXT",
     };
-    if (v->link != MUSTANG_LINK_READY || v->layout > 10) return hints[6];
+    if (v->link != MUSTANG_LINK_READY) return "HOLD A+B: ABOUT THIS FIRMWARE";
     if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
     if (mv_boosted(v)) return "SOLO BOOST IS ON    B+C TOGETHER: NORMAL VOLUME";
     return v->layout == 9 && !v->swapped ? "NOTHING NEW TO SAVE" : hints[v->layout];
 }
 
+/* What this firmware is, and where it comes from. */
+static void mv_about(void)
+{
+    MV_FILL(0, 0, 320, 176, MV_BLACK);
+    mv_center(0, 320, 8, "NextFootMMP", 3, MV_WHITE, MV_BLACK);
+    mv_center(0, 320, 36, MUSTANG_VERSION, 2, mv_colors[0], MV_BLACK);
+    mv_center(0, 320, 58, "BY SWAMP GUITAR GEAR", 2, MV_WHITE, MV_BLACK);
+    mv_center(0, 320, 82, "BASED ON THE LIVTRA OPEN SOURCE FIRMWARE", 1, MV_HINT_INK, MV_BLACK);
+    mv_center(0, 320, 94, "UNOFFICIAL: NOT FROM LIVTRA OR FENDER", 1, MV_HINT_INK, MV_BLACK);
+    mv_center(0, 320, 113, "UPDATES AND MANUAL:", 1, MV_HINT_INK, MV_BLACK);
+    mv_center(0, 320, 126, MV_SITE_1, 2, mv_colors[1], MV_BLACK);
+    mv_center(0, 320, 143, MV_SITE_2, 2, mv_colors[1], MV_BLACK);
+    mv_center(0, 320, 166, "PRESS ANY SWITCH TO GO BACK", 1, MV_HINT_INK, MV_BLACK);
+}
+
 /* Paints only what changed since the last call. Set d->valid to 0 to repaint all. */
 static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint8_t dots, uint8_t red)
 {
-    uint8_t all = !d->valid, i;
+    uint8_t all = !d->valid || d->v.layout == MV_ABOUT, i;
     uint8_t link = all || d->v.link != v->link;
     uint8_t was = d->v.preset, is = v->preset;
     uint8_t area = (d->v.layout >= 6 || v->layout >= 6) && d->v.layout != v->layout; /* the tiles make way for a message */
@@ -471,6 +492,12 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && (d->v.tap_none != v->tap_none || d->v.dial_known != v->dial_known || d->v.tap_at != v->tap_at ||
                                        memcmp(d->v.dials, v->dials, sizeof(v->dials))));
 
+    if (v->layout == MV_ABOUT) {
+        if (!d->valid || d->v.layout != MV_ABOUT) mv_about();
+        d->v = *v;
+        d->valid = 1;
+        return;
+    }
     if (all) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
         mv_frame(MV_BOX_X, MV_BOX_Y, MV_BOX_W, MV_BOX_H, MV_LINE, MV_WHITE);
