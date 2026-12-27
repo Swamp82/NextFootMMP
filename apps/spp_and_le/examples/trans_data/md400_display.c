@@ -4619,13 +4619,6 @@ char *md400_display_mustang_names(void)
     return (char *)md400_daw_ring;
 }
 
-/* Likewise borrowed: the DAW view fills this in again whenever it draws. */
-u8 *md400_display_mustang_window(u16 *size)
-{
-    *size = sizeof(md400_cutoff_y);
-    return (u8 *)md400_cutoff_y;
-}
-
 void md400_display_mustang_set_active(u8 active)
 {
     active = !!active;

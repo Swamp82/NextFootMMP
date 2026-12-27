@@ -133,12 +133,11 @@ int trans_ble_midi_client_send_now(const u8 *data, u16 len);
 u8 trans_mustang_is_ready(void);
 void trans_mustang_midi(const u8 *data, u16 len);
 void trans_mustang_tick(void);
-void trans_mustang_names(char *names, u8 *window, u16 window_size); /* names: 100 x 16 bytes, or NULL */
+void trans_mustang_names(char *names); /* 100 x 16 bytes, or NULL */
 void trans_mustang_view(mustang_view_t *view);
 void trans_mustang_toggle(u8 effect);
 void trans_mustang_step(int delta);
 void trans_mustang_last(void);
-void trans_mustang_swap(u8 effect, int clicks);
 void trans_mustang_quiet(u8 on);
 u8 trans_mustang_is_quiet(void);
 void trans_mustang_select(u8 slot);

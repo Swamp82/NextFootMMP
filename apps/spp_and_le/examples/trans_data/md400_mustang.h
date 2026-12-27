@@ -18,9 +18,7 @@
 
 #define MUSTANG_PRESETS       100
 #define MUSTANG_NONE          0xff
-#define MUSTANG_PACKET_MAX    48
-#define MUSTANG_SWAP_SETTLE_MS 200 /* swap only to the effect where the knob stops */
-#define MUSTANG_SWAP_CHECK_MS 1000 /* not confirmed by then: read the preset again */
+#define MUSTANG_PACKET_MAX    40
 #define MUSTANG_CC_NEXT       102
 #define MUSTANG_CC_PREV       103
 #define MUSTANG_CC_EFFECT     104
@@ -54,16 +52,8 @@
 #define MUSTANG_NAME_LEN      16
 #define MUSTANG_FAVORITES     4
 #define MUSTANG_BODY_MAX      64
-#define MUSTANG_WINDOW        2048 /* unpacked preset text to keep, to copy any of it */
-#define MUSTANG_WORD_MAX      32
-#define MUSTANG_MODELS        25
 #define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
 #define MUSTANG_READ_TRIES    3
-#define MUSTANG_TEMPOS        (MUSTANG_TIMES + 1) /* the delay's time by each name, then the mod's rate */
-#define MUSTANG_TEMPO_TRIES   2
-#define MUSTANG_DARK_MS       400  /* the longest a switched-on effect goes dark in each beat */
-#define MUSTANG_FAINT_MS      2000 /* between faint blinks at most, and without a tempo */
-#define MUSTANG_TOUCH_MS      300  /* lit at once when switched on, whatever the beat */
 #define MUSTANG_RX_GAP_MS     1000 /* a reply this late has lost its end */
 #define MUSTANG_FAIL_LIMIT    250 /* pump ticks, about 0.5 s */
 
@@ -90,9 +80,6 @@ enum {
     MUSTANG_SEND_DELAY,
     MUSTANG_SEND_DELAY_READ,
     MUSTANG_SEND_TUNER,
-    MUSTANG_SEND_MODELS,
-    MUSTANG_SEND_TEMPO_READ,
-    MUSTANG_SEND_SWAP,
 };
 
 enum { /* reply parser */
@@ -111,13 +98,11 @@ typedef struct {
     uint8_t link;
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
                        * 4 favorites, 5 editing them,
-                       * 6 tuner and mute, 7 asking whether to save the favorites,
-                       * 8 effects, with knobs that swap them */
+                       * 6 tuner and mute, 7 asking whether to save the favorites */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
     uint8_t on;       /* bit per effect */
-    uint8_t models[MUSTANG_EFFECTS]; /* index into mustang_models plus one; 0 unknown, MUSTANG_NONE empty */
     uint8_t previous; /* preset before this one, or MUSTANG_NONE */
     uint8_t dial;       /* knob to show instead of the name: 1 gain, 2 volume, 3 EQ, or 0 */
     uint8_t dial_known;
@@ -128,8 +113,6 @@ typedef struct {
     uint8_t tap_lit;    /* tile for the last tap, or MUSTANG_NONE */
     uint8_t tap_none;   /* this preset has no delay to set */
     uint16_t delay_ms;  /* 0 until known */
-    uint16_t mod_ms;    /* one turn of the modulation; 0 until known */
-    uint32_t beat_ms;   /* time of the last tap */
     uint8_t favorites[MUSTANG_FAVORITES]; /* zero-based presets, or MUSTANG_NONE */
     uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
     uint8_t favorite_note;   /* bit per favorite: just stored */
@@ -188,10 +171,6 @@ typedef struct {
     uint8_t tap_lit;
     uint8_t delay_pending;
     uint16_t delay_ms;
-    uint16_t mod_ms;
-    uint8_t tempo_ask;      /* bit per MUSTANG_TEMPOS: ask the amp */
-    uint8_t tempo_tries;
-    uint32_t tempo_ms;
     uint16_t tap_gaps[MUSTANG_TAPS];
     uint32_t tap_ms;
     uint32_t tap_asked_ms;
@@ -212,59 +191,7 @@ typedef struct {
     uint8_t name_index;
     uint8_t names_rev;
     uint8_t rx_body[MUSTANG_BODY_MAX];
-    /* Which effects the preset uses, picked out of the packed preset as it arrives. */
-    uint8_t models[MUSTANG_EFFECTS];
-    uint8_t models_seen;    /* the current preset has been read */
-    uint8_t models_tries;
-    uint8_t swap_pending;   /* bit per effect: put models[] in place */
-    uint8_t swap_wait;      /* ... sent, not confirmed */
-    uint32_t swap_ms;
-    uint32_t models_ms;
-    uint8_t *window;        /* caller's memory to unpack in, or 0: no effect names */
-    uint16_t window_size;   /* MUSTANG_WINDOW finds every name; with less, some stay unknown */
-    uint8_t doc_step;       /* 0 tag, 1 length, then LZ4: 2 token, 3 more length, 4 text,
-                             * 5 and 6 offset, 7 more length, 8 not understood */
-    uint8_t doc_token;
-    uint8_t doc_quote;      /* in a string: 1, or 2 after a backslash */
-    uint8_t doc_key;        /* the string before this one: 1 nodeId, 2 FenderId */
-    uint8_t doc_node;       /* effect being described, or MUSTANG_NONE */
-    uint8_t word_used;
-    uint16_t doc_offset;
-    uint32_t doc_count;
-    uint32_t doc_size;      /* unpacked so far */
-    char word[MUSTANG_WORD_MAX];
 } mustang_t;
-
-/* The amp's effects, and names for them in two lines of at most six letters. */
-static const struct { const char *id, *top, *bottom; } mustang_models[MUSTANG_MODELS] = {
-    {"ACD_LargeOverdrive", "OVER", "DRIVE"},
-    {"ACD_Greenbox", "GREEN", "BOX"},
-    {"ACD_MythicDrive", "MYTHIC", "DRIVE"},
-    {"ACD_Blackbox", "BLACK", "BOX"},
-    {"ACD_VariFuzz", "VARI", "FUZZ"},
-    {"ACD_BigFuzzGT", "BIG", "FUZZ"},
-    {"ACD_Octobot", "OCTO", "BOT"},
-    {"ACD_CompressorSimple", "COMP", ""},
-    {"ACD_Sustain", "SUS", "TAIN"},
-    {"ACD_MustangFiveBandEq1", "5-BAND", "EQ"},
-    {"ACD_EcFilter", "ENV", "FILTER"},
-    {"ACD_ChorusSine", "CHORUS", ""},
-    {"ACD_FlangerTriangle", "FLANGE", ""},
-    {"ACD_PhaserFender", "PHASER", ""},
-    {"ACD_Vibratone", "VIBRA", "TONE"},
-    {"ACD_TremoloSine", "TREM", ""},
-    {"ACD_TremoloHarmonic", "HARM", "TREM"},
-    {"ACD_BoilerPlateMono", "MONO", "DELAY"},
-    {"ACD_BoilerPlateTapeLite", "TAPE", "DELAY"},
-    {"ACD_ModDelay", "MOD", "DELAY"},
-    {"ACD_BoilerPlateReverse", "REVRSE", "DELAY"},
-    {"ACD_FenderLargeHall", "LARGE", "HALL"},
-    {"ACD_FenderSmallRoom", "SMALL", "ROOM"},
-    {"ACD_Spring65", "SPRING", ""},
-    {"ACD_FenderLargeModulatedHall", "MOD", "HALL"},
-};
-/* Where each effect's own models start in that list. */
-static const uint8_t mustang_model_first[MUSTANG_EFFECTS + 1] = {0, 11, 17, 21, MUSTANG_MODELS};
 
 static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp",
                                                          "amp", "amp", "amp", "reverb"};
@@ -337,38 +264,12 @@ static inline uint8_t mustang_shown(const mustang_t *s)
          : s->selecting != MUSTANG_NONE ? s->selecting : s->slot;
 }
 
-static inline void mustang_models_forget(mustang_t *s)
-{
-    memset(s->models, 0, sizeof(s->models));
-    s->models_seen = s->models_tries = 0;
-    s->swap_pending = s->swap_wait = 0;
-}
-
-/* Another effect in the same place, one per click. Like the knobs, this changes
- * the sound that is loaded and not the stored preset. */
-static inline void mustang_swap(mustang_t *s, uint8_t effect, int clicks, uint32_t now)
-{
-    uint8_t first, last, model;
-    if (effect >= MUSTANG_EFFECTS || !clicks || s->quiet || !s->models_seen ||
-        s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
-    first = (uint8_t)(mustang_model_first[effect] + 1);
-    last = mustang_model_first[effect + 1];
-    model = s->models[effect];
-    if (model < first || model > last) model = clicks > 0 ? first : last; /* empty, or not in the list */
-    else if (clicks > 0) model = model == last ? first : (uint8_t)(model + 1);
-    else model = model == first ? last : (uint8_t)(model - 1);
-    s->models[effect] = model;
-    s->swap_pending |= (uint8_t)(1u << effect);
-    s->swap_ms = now;
-}
-
 static inline void mustang_select(mustang_t *s, uint8_t slot)
 {
     if (slot >= MUSTANG_PRESETS) return;
     s->wanted = slot;
     s->effect_pending = 0; /* belonged to the previous preset */
     s->effect_known = 0;
-    mustang_models_forget(s);
     s->dial_known = s->dial_pending = s->dial_check = 0;
     s->muted = 0; /* a preset brings its own volume */
     s->read_pending = s->read_tries = 0;
@@ -610,42 +511,6 @@ static inline uint8_t mustang_read_packet(uint8_t item, uint8_t *out)
     return mustang_ask_packet(mustang_nodes[item], mustang_params[item], out);
 }
 
-static inline uint8_t mustang_swap_packet(uint8_t effect, uint8_t model, uint8_t *out)
-{
-    const char *node = mustang_nodes[effect], *id = mustang_models[model - 1].id;
-    uint8_t name = (uint8_t)strlen(node), size = (uint8_t)strlen(id);
-    uint8_t body = (uint8_t)(2 + name + 2 + size), n = 0;
-    out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 5);
-    out[n++] = 0x0a; out[n++] = (uint8_t)(body + 3);
-    out[n++] = 0x8a; out[n++] = 0x01; out[n++] = body; /* replaceNodeRequest */
-    out[n++] = 0x0a; out[n++] = name;
-    memcpy(out + n, node, name); n = (uint8_t)(n + name);
-    out[n++] = 0x12; out[n++] = size;
-    memcpy(out + n, id, size);
-    return (uint8_t)(n + size);
-}
-
-/* The new effect comes with its own settings. */
-static inline void mustang_swapped(mustang_t *s, uint8_t effect)
-{
-    s->read_pending |= (uint16_t)(1u << effect);
-    if (effect == 3) {
-        uint8_t bit = 1u << MUSTANG_DIAL_REVERB;
-        s->dial_known &= (uint8_t)~bit; s->dial_pending &= (uint8_t)~bit; s->dial_check &= (uint8_t)~bit;
-        s->reverb_db = 0;
-        s->read_pending |= (uint16_t)(1u << (MUSTANG_EFFECTS + MUSTANG_DIAL_REVERB));
-        s->read_tries = 0;
-    }
-    if (effect == 1) s->mod_ms = 0;
-    if (effect == 2) mustang_tap_forget(s);
-    if (effect == 1 || effect == 2) s->tempo_ask = s->tempo_tries = 0;
-}
-
-static inline uint8_t mustang_tempo_packet(uint8_t i, uint8_t *out)
-{
-    return i < MUSTANG_TIMES ? mustang_ask_packet("delay", mustang_times[i], out) : mustang_ask_packet("mod", "ratehz", out);
-}
-
 /* Next packet due at `now`, or 0. Call mustang_sent() or mustang_failed() after. */
 static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTANG_PACKET_MAX])
 {
@@ -701,17 +566,6 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         memcpy(out, select, sizeof(select));
         out[8] = s->wanted; /* below 128, so one varint byte */
         return 9;
-    }
-    if (s->swap_pending && now - s->swap_ms >= MUSTANG_SWAP_SETTLE_MS) {
-        for (i = 0; !(s->swap_pending & (1u << i)); ++i) {}
-        s->sending = MUSTANG_SEND_SWAP;
-        s->sending_arg = i;
-        s->swap_pending &= (uint8_t)~(1u << i); /* a turn from now on sets it again */
-        return mustang_swap_packet(i, s->models[i], out);
-    }
-    if (s->swap_wait && !s->swap_pending && now - s->swap_ms >= MUSTANG_SWAP_CHECK_MS) {
-        for (i = 0; i < MUSTANG_EFFECTS; ++i) if (s->swap_wait & (1u << i)) mustang_swapped(s, i);
-        s->swap_wait = s->models_seen = s->models_tries = 0;
     }
     for (i = 0; i < MUSTANG_EFFECTS; ++i) {
         if (s->effect_pending & (1u << i)) {
@@ -774,25 +628,6 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             s->sending_arg = i;
             return mustang_read_packet(i, out);
         }
-        if (i == MUSTANG_EFFECTS - 1 && s->window && !s->models_seen && s->slot < MUSTANG_PRESETS &&
-            s->models_tries < MUSTANG_READ_TRIES && (!s->models_tries || now - s->models_ms >= MUSTANG_READ_MS)) {
-            s->sending = MUSTANG_SEND_MODELS; /* the current preset, as the startup messages ask for it */
-            memcpy(out, hello[3] + 1, hello[3][0]);
-            return hello[3][0];
-        }
-    }
-    if (s->slot >= MUSTANG_PRESETS) return 0;
-    if (!s->tempo_ask && (!s->mod_ms || !s->delay_ms) && s->tempo_tries < MUSTANG_TEMPO_TRIES &&
-        (!s->tempo_tries || now - s->tempo_ms >= MUSTANG_READ_MS)) {
-        s->tempo_tries++;
-        s->tempo_ask = (uint8_t)((s->delay_ms ? 0 : (1u << MUSTANG_TIMES) - 1) | (s->mod_ms ? 0 : 1u << MUSTANG_TIMES));
-    }
-    for (i = 0; i < MUSTANG_TEMPOS; ++i) {
-        if (s->tempo_ask & (1u << i)) {
-            s->sending = MUSTANG_SEND_TEMPO_READ;
-            s->sending_arg = i;
-            return mustang_tempo_packet(i, out);
-        }
     }
     return 0;
 }
@@ -835,18 +670,6 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
     case MUSTANG_SEND_EQ_READ: /* once; turning the knob asks again */
         s->eq_check = 0;
         break;
-    case MUSTANG_SEND_SWAP:
-        s->swap_wait |= (uint8_t)(1u << arg);
-        s->swap_ms = now;
-        break;
-    case MUSTANG_SEND_TEMPO_READ:
-        s->tempo_ask &= (uint8_t)~(1u << arg);
-        s->tempo_ms = now;
-        break;
-    case MUSTANG_SEND_MODELS:
-        s->models_tries++;
-        s->models_ms = now;
-        break;
     case MUSTANG_SEND_TUNER:
         if (s->tuner_send == arg) s->tuner_send = 0;
         break;
@@ -868,7 +691,6 @@ static inline void mustang_failed(mustang_t *s, uint32_t now)
     if (++s->failures >= MUSTANG_FAIL_LIMIT) mustang_finish(s, now, 0);
     else if (s->sending == MUSTANG_SEND_DIAL) s->dial_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_EQ) s->eq_pending = 1;
-    else if (s->sending == MUSTANG_SEND_SWAP) s->swap_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_DELAY) s->delay_pending = s->tap_time != MUSTANG_NONE;
 }
 
@@ -916,106 +738,6 @@ static inline uint8_t mustang_equals(const uint8_t *p, uint32_t length, const ch
 
 static inline char mustang_printable(uint8_t c) { return c >= 0x20 && c < 0x7f ? (char)c : '?'; }
 
-static inline uint8_t mustang_model(const char *id, uint32_t length)
-{
-    uint8_t i;
-    if (mustang_equals((const uint8_t *)id, length, "DUBS_Unknown") ||
-        mustang_equals((const uint8_t *)id, length, "DUBS_Passthru")) return MUSTANG_NONE;
-    for (i = 0; i < MUSTANG_MODELS; ++i)
-        if (mustang_equals((const uint8_t *)id, length, mustang_models[i].id)) return (uint8_t)(i + 1);
-    return 0;
-}
-
-static inline uint8_t mustang_effect_node(const char *node, uint32_t length)
-{
-    uint8_t i;
-    for (i = 0; i < MUSTANG_EFFECTS; ++i)
-        if (mustang_equals((const uint8_t *)node, length, mustang_nodes[i])) return i;
-    return MUSTANG_NONE;
-}
-
-/* One letter of the unpacked preset. Only "nodeId":"stomp" and "FenderId":"ACD_..." matter. */
-static inline void mustang_doc_letter(mustang_t *s, uint8_t c)
-{
-    s->window[s->doc_size++ % s->window_size] = c;
-    if (s->doc_quote == 2) { s->doc_quote = 1; c = '?'; }
-    else if (s->doc_quote && c == '\\') { s->doc_quote = 2; return; }
-    else if (c == '"') {
-        if (!s->doc_quote) { s->doc_quote = 1; s->word_used = 0; return; }
-        s->doc_quote = 0;
-        if (s->doc_key == 1) s->doc_node = mustang_effect_node(s->word, s->word_used);
-        else if (s->doc_key == 2 && s->doc_node != MUSTANG_NONE)
-            s->models[s->doc_node] = mustang_model(s->word, s->word_used);
-        if (s->doc_key) s->doc_key = 0;
-        else s->doc_key = mustang_equals((const uint8_t *)s->word, s->word_used, "nodeId") ? 1
-                        : mustang_equals((const uint8_t *)s->word, s->word_used, "FenderId") ? 2 : 0;
-        return;
-    }
-    if (!s->doc_quote) return;
-    if (s->word_used < MUSTANG_WORD_MAX) s->word[s->word_used++] = (char)c;
-    else s->word[0] = 0; /* too long to be one of ours */
-}
-
-static inline void mustang_doc_copy(mustang_t *s)
-{
-    uint32_t left = s->doc_count + 4;
-    if (!s->doc_offset || s->doc_offset > s->doc_size || left > 4096) { s->doc_step = 8; return; }
-    /* Text from before the window is lost; a name it was part of stays unknown.
-     * It may also have said which effect comes next, so do not guess. */
-    if (s->doc_offset > s->window_size) s->doc_node = MUSTANG_NONE;
-    for (; left; --left)
-        mustang_doc_letter(s, s->doc_offset > s->window_size ? '?' :
-                           s->window[(s->doc_size - s->doc_offset) % s->window_size]);
-    s->doc_step = 2;
-}
-
-/* The current preset, an LZ4 block of JSON, unpacked byte by byte as it arrives. */
-static inline void mustang_doc_byte(mustang_t *s, uint8_t b)
-{
-    switch (s->doc_step) {
-    case 0:
-        s->doc_step = b == 0x0a && s->window && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE &&
-                      !s->swap_pending && s->sending != MUSTANG_SEND_SWAP ? 1 : 8;
-        break;
-    case 1:
-        if (b & 0x80) break;
-        s->doc_step = 2;
-        s->doc_size = 0;
-        s->doc_quote = s->doc_key = 0;
-        s->doc_node = MUSTANG_NONE;
-        break;
-    case 2:
-        s->doc_token = b;
-        s->doc_count = b >> 4;
-        s->doc_step = s->doc_count == 15 ? 3 : s->doc_count ? 4 : 5;
-        break;
-    case 3:
-        s->doc_count += b;
-        if (b != 255) s->doc_step = 4;
-        break;
-    case 4:
-        mustang_doc_letter(s, b);
-        if (!--s->doc_count) s->doc_step = 5;
-        break;
-    case 5:
-        s->doc_offset = b;
-        s->doc_step = 6;
-        break;
-    case 6:
-        s->doc_offset |= (uint16_t)(b << 8);
-        s->doc_count = s->doc_token & 15;
-        if (s->doc_count == 15) s->doc_step = 7;
-        else mustang_doc_copy(s);
-        break;
-    case 7:
-        s->doc_count += b;
-        if (b != 255) mustang_doc_copy(s);
-        break;
-    default:
-        break;
-    }
-}
-
 /* A short reply that is now complete in rx_body. */
 static inline void mustang_reply(mustang_t *s)
 {
@@ -1041,12 +763,9 @@ static inline void mustang_reply(mustang_t *s)
         s->slot = (uint8_t)first;
         if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
         s->effect_known &= keep;
-        mustang_models_forget(s);
         s->dial_known = s->dial_pending = s->dial_check = 0;
         s->reverb_db = 0;
         s->muted = 0;
-        s->mod_ms = 0;
-        s->tempo_ask = s->tempo_tries = 0;
         mustang_tap_forget(s);
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
         s->read_pending = MUSTANG_ALL;
@@ -1085,12 +804,6 @@ static inline void mustang_reply(mustang_t *s)
             if (!s->tap_used && !s->delay_pending && s->sending != MUSTANG_SEND_DELAY) s->delay_ms = (uint16_t)value;
             return;
         }
-        if (mustang_equals(p + text[0], size[0], "mod") && mustang_equals(p + text[1], size[1], "ratehz")) {
-            int rate = mustang_scaled(number32, 100); /* hundredths of a turn per second */
-            if (rate < 5 || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
-            s->mod_ms = (uint16_t)(100000 / rate);
-            return;
-        }
         if (!mustang_equals(p + text[1], size[1], "bypass")) return;
         for (i = 0; i < MUSTANG_EFFECTS; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
@@ -1100,14 +813,6 @@ static inline void mustang_reply(mustang_t *s)
             s->effect_known |= bit;
             s->effect_on = flag ? (uint8_t)(s->effect_on & ~bit) : (uint8_t)(s->effect_on | bit);
         }
-    } else if (s->rx_kind == 15) { /* another effect put in place */
-        i = mustang_effect_node((const char *)p + text[0], size[0]);
-        if (i == MUSTANG_NONE || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
-        s->swap_wait &= (uint8_t)~(1u << i);
-        mustang_swapped(s, i);
-        /* While the knob turns on, answers lag behind it. */
-        if (!(s->swap_pending & (1u << i)) && !(s->sending == MUSTANG_SEND_SWAP && s->sending_arg == i))
-            s->models[i] = mustang_model((const char *)p + text[1], size[1]);
     } else if (s->rx_kind == 19) { /* EQ: asked for, set, or its buttons pressed */
         if (s->eq_pending || s->sending == MUSTANG_SEND_EQ) return;
         s->eq_check = 0;
@@ -1174,7 +879,7 @@ static inline void mustang_rx_body(mustang_t *s, uint32_t length)
 {
     s->rx_body_left = length;
     s->rx_used = 0;
-    s->name_step = s->name_index = s->doc_step = 0;
+    s->name_step = s->name_index = 0;
     if (length > s->rx_left) { s->rx_state = MUSTANG_RX_JUNK; return; }
     s->rx_state = length ? MUSTANG_RX_BODY : MUSTANG_RX_TAG;
 }
@@ -1212,12 +917,10 @@ static inline void mustang_rx_byte(mustang_t *s, uint8_t b)
         break;
     case MUSTANG_RX_BODY:
         if (s->rx_kind == 12) mustang_name_byte(s, b);
-        else if (s->rx_kind == 4) mustang_doc_byte(s, b);
         else if (s->rx_used < MUSTANG_BODY_MAX) s->rx_body[s->rx_used++] = b;
-        else s->rx_kind = 0; /* other long replies are not needed */
+        else s->rx_kind = 0; /* long replies, such as whole presets, are not needed */
         if (!--s->rx_body_left) {
             if (s->rx_kind == 12) s->names_rev++;
-            if (s->rx_kind == 4 && s->doc_step == 5) s->models_seen = 1; /* LZ4 ends after text */
             mustang_reply(s);
             s->rx_state = MUSTANG_RX_TAG;
         }
@@ -1250,43 +953,6 @@ static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t lengt
     if (p[0] == 0x35 && s->rx_state == MUSTANG_RX_JUNK) s->rx_state = MUSTANG_RX_IDLE;
 }
 
-/* ---- to the lights ---- */
-
-/* The switch lights can only be on or off, so faint is a flash of one call.
- * An effect that is on blinks with its tempo and is lit at least half the time;
- * one that is off gives a faint blink on the beat. */
-typedef struct {
-    uint8_t on, started;
-    uint32_t touched_ms[MUSTANG_EFFECTS];
-    uint32_t beat[MUSTANG_EFFECTS];
-} mustang_lights_t;
-
-/* Call every few ms. known, on: bit per effect. Returns the lights to switch on. */
-static inline uint8_t mustang_lights(mustang_lights_t *l, uint8_t known, uint8_t on, uint16_t mod_ms,
-                                     uint16_t delay_ms, uint32_t beat_ms, uint32_t now)
-{
-    uint8_t i, lit = 0;
-    on &= known;
-    for (i = 0; i < MUSTANG_EFFECTS; ++i) {
-        uint8_t bit = (uint8_t)(1u << i);
-        uint32_t period = i == 1 ? mod_ms : i == 2 ? delay_ms : 0, since = i == 2 ? now - beat_ms : now, beat;
-        if (!(known & bit)) continue;
-        if (on & bit) {
-            uint32_t dark = period / 2 < MUSTANG_DARK_MS ? period / 2 : MUSTANG_DARK_MS;
-            if (!(l->on & bit)) l->touched_ms[i] = now;
-            if (!period || since % period < period - dark || now - l->touched_ms[i] < MUSTANG_TOUCH_MS) lit |= bit;
-            continue;
-        }
-        if (!period || period > MUSTANG_FAINT_MS) period = MUSTANG_FAINT_MS;
-        beat = since / period;
-        if (l->started && beat != l->beat[i]) lit |= bit;
-        l->beat[i] = beat;
-    }
-    l->on = on;
-    l->started = 1;
-    return lit;
-}
-
 /* ---- to the display ---- */
 
 static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
@@ -1295,7 +961,6 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->pending = s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE;
     v->known = s->effect_known;
     v->on = s->effect_on;
-    memcpy(v->models, s->models, sizeof(v->models));
     v->previous = s->previous;
     v->dial = 0;
     v->dial_known = s->dial_known;
@@ -1307,8 +972,6 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->tap_lit = s->tap_lit;
     v->tap_none = s->tap_none;
     v->delay_ms = s->delay_ms;
-    v->mod_ms = s->mod_ms;
-    v->beat_ms = s->tap_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
     v->favorite_edit = MUSTANG_NONE;
     v->favorite_note = v->favorite_failed = 0;

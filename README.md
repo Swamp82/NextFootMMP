@@ -8,7 +8,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 > **Unofficial.** Confirmed working on one real Nexfoot and Mustang Micro Plus in December 2026
 > (version mmp-0.1.3). You install it at your own risk.
 
-![The pedal's screen: preset 42, Surf Twang, with the name of each effect above its switch](site/screen-effects.png)
+![The pedal's screen: preset 1, Driven Deluxe, with a tile for each effect](site/screen-effects.png)
 
 ## Use it
 
@@ -25,7 +25,7 @@ Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 | Hold A (switch 1) | tuner and mute | tuner and mute | tuner and mute |
 | Hold B (switch 2) | edit favourites | edit favourites | edit favourites |
 | Hold C (switch 3) | tap tempo | tap tempo | tap tempo |
-| Hold D (switch 4) | tone knobs, then change effects | tone knobs, then change effects | tone knobs, then change effects |
+| Hold D (switch 4) | tone knobs | tone knobs | tone knobs |
 | Knob 1 | browse presets | browse presets | browse presets |
 | Knobs 2, 3 | gain, volume | gain, volume | gain, volume |
 | Knob 4 | EQ setting 1-9 | EQ setting 1-9 | EQ setting 1-9 |
@@ -39,11 +39,6 @@ Knob changes other than the EQ are live only. Volume rises at most 1 dB at a tim
 these are headphones; a preset that is already louder keeps its level.
 Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every preset:
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
-The effects screen shows the name of each effect in the preset, or its general name (STOMP, MOD, DELAY, REVERB) until
-the amp has reported it.
-On the effects and tone screens each switch light shows its effect. Modulation and delay blink with their own speed,
-bright when on and faint when off. Stomp and reverb have no tempo: steady when on, a faint blink every two seconds
-when off.
 Tuner and mute turns the volume down to -40 dB and asks the amp to start its own tuner. The amp doesn't report
 the note, so read it on the amp. The one amp tested muted but ignored the tuner request; the pedal then says MUTED. Any switch, or EDIT, brings the volume back.
 While editing favourites, each knob chooses the preset for its own place and loads it, so you hear it; a switch
@@ -51,11 +46,8 @@ plays that place's choice. EDIT, or holding B again, asks whether to save: A or 
 goes back to editing.
 Favourites are preset numbers kept in the pedal, so they survive switching off. Nothing is written to the amp.
 With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level, and the switches turn
-effects on and off. Press EDIT to go back, or hold D again to change effects. `N/A` means the preset's amp or reverb
+effects on and off. Hold D again, or press EDIT, to go back. `N/A` means the preset's amp or reverb
 doesn't have that control. The modulated hall reverb keeps its level in dB, from -30 to 0.
-When changing effects, each knob goes through the effects for its own place: 11 stomps, 6 modulations, 4 delays and
-4 reverbs. The amp loads the one you stop at, with that effect's own settings. EDIT, or holding D again, goes back.
-Choosing the preset again brings back its own effects.
 In tap tempo every switch sets the delay time, from the average of the last four gaps. It closes
 five seconds after the last tap, or with EDIT.
 Nothing is saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.

@@ -264,7 +264,7 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         return;
     }
     if (v->layout == 4 || v->layout == 5) { mv_favorite(v, i); return; }
-    if (v->layout && v->layout != 8) {
+    if (v->layout) {
         fill = MV_BLACK; ink = MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
         mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, MV_WHITE);
@@ -283,20 +283,6 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
     else { fill = MV_BLACK; ink = MV_GRAY; state = "OFF"; }
     MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
     if (fill == MV_BLACK) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, MV_DARK);
-    if (v->models[i] == MUSTANG_NONE) { /* nothing here to switch */
-        MV_FILL(x + 1, MV_TILE_Y + 1, MV_TILE_W - 2, MV_TILE_H - 2, MV_BLACK);
-        mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, MV_DARK);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 10, "NO", 2, MV_DARK, MV_BLACK);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 32, effects[i], 2, MV_DARK, MV_BLACK);
-        return;
-    }
-    if (v->models[i] && v->models[i] <= MUSTANG_MODELS) {
-        const char *bottom = mustang_models[v->models[i] - 1].bottom;
-        mv_center(x, MV_TILE_W, MV_TILE_Y + (bottom[0] ? 5 : 13), mustang_models[v->models[i] - 1].top, 2, ink, fill);
-        if (bottom[0]) mv_center(x, MV_TILE_W, MV_TILE_Y + 23, bottom, 2, ink, fill);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 43, state, 1, ink, fill);
-        return;
-    }
     mv_center(x, MV_TILE_W, MV_TILE_Y + 10, effects[i], 2, ink, fill);
     mv_center(x, MV_TILE_W, MV_TILE_Y + 32, state, 2, ink, fill);
 }
@@ -343,17 +329,15 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t was = d->v.preset, is = v->preset;
     uint8_t area = (d->v.layout >= 6 || v->layout >= 6) && d->v.layout != v->layout; /* the tiles make way for a message */
     uint8_t quiet = area || (v->layout == 6 && (d->v.muted != v->muted || d->v.tuner_on != v->tuner_on));
-    uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout == 8 ? 2 : 0;
-    uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 8 ? 2 : 0;
+    uint8_t editing = v->layout == 5 || v->layout == 7;
     uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && d->v.tap_none != v->tap_none);
 
     if (all) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
         mv_frame(MV_BOX_X, MV_BOX_Y, MV_BOX_W, MV_BOX_H, MV_LINE, MV_WHITE);
     }
-    if (all || head != head_was)
-        MV_TEXT(8, 5, head == 1 ? "EDIT FAVOURITES   " : head ? "CHANGE EFFECTS    " : "MUSTANG MICRO PLUS", 18, 2,
-                head ? mv_colors[0] : MV_GRAY, MV_BLACK);
+    if (all || editing != (d->v.layout == 5 || d->v.layout == 7))
+        MV_TEXT(8, 5, editing ? "EDIT FAVOURITES   " : "MUSTANG MICRO PLUS", 18, 2, editing ? mv_colors[0] : MV_GRAY, MV_BLACK);
     if (link) MV_TEXT(244, 5, "BT", 2, 2, v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
     if (all || d->dots != dots || d->red != red) {
         for (i = 0; i < 3; ++i) MV_FILL(282 + i * 11, 9, 6, 6, i < dots ? (red ? MV_RED : MV_WHITE) : MV_DARK);
@@ -391,9 +375,8 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
                     mv_favorite_look(&d->v, i) != mv_favorite_look(v, i)) mv_tile(v, i);
             } else if (link || tap || d->v.layout != v->layout ||
                 (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
-                 v->layout && v->layout != 8 ? (i == 2 && d->v.previous != v->previous)
-                           : (d->v.models[i] != v->models[i] ||
-                              (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit))))
+                 v->layout ? (i == 2 && d->v.previous != v->previous)
+                           : (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit)))
                 mv_tile(v, i);
         }
     }
