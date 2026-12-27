@@ -18,7 +18,9 @@
 #define MV_BOX_X  8
 #define MV_BOX_Y  26
 #define MV_BOX_W  108
-#define MV_BOX_H  82
+#define MV_BOX_H  78
+#define MV_HINT_Y 106
+#define MV_HINT_INK 0xad55
 #define MV_LINE   4
 #define MV_NAME_X 126
 #define MV_TILE_Y 116
@@ -92,7 +94,7 @@ static void mv_number(const mustang_view_t *v, uint8_t clear)
     if (v->link == MUSTANG_LINK_READY && v->preset < MUSTANG_PRESETS) n = mv_digits(text, (uint8_t)(v->preset + 1));
     scale = scales[n];
     if (clear) MV_FILL(MV_BOX_X + MV_LINE, MV_BOX_Y + MV_LINE, MV_BOX_W - 2 * MV_LINE, MV_BOX_H - 2 * MV_LINE, MV_BLACK);
-    mv_center(MV_BOX_X, MV_BOX_W, (uint16_t)(MV_BOX_Y + (MV_BOX_H - 7 * scale) / 2), text, scale,
+    mv_center(MV_BOX_X, MV_BOX_W, (uint16_t)(MV_BOX_Y + (MV_BOX_H - 7 * scale) / 2 - 1), text, scale,
               v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
 }
 
@@ -171,8 +173,8 @@ static void mv_name(const mustang_view_t *v)
     else if (v->layout == 10 && !mustang_setting_at(v->set_model, 0, 0)) mv_split("NO SETTINGS", line);
     else if (v->layout == 2) mv_tempo(v, line);
     else mv_split(v->name[0] ? v->name : "PRESET", line);
-    MV_TEXT(MV_NAME_X, MV_BOX_Y + 8, line[0], 8, 4, ink, MV_BLACK);
-    MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
+    MV_TEXT(MV_NAME_X, MV_BOX_Y + 6, line[0], 8, 4, ink, MV_BLACK);
+    MV_TEXT(MV_NAME_X, MV_BOX_Y + 42, line[1], 8, 4, ink, MV_BLACK);
 }
 
 /* A setting's value as the screen has it, and how far its bar goes in hundredths. */
@@ -393,6 +395,27 @@ static void mv_settings_title(const mustang_view_t *v)
     MV_TEXT(8, 5, text, 18, 2, mv_colors[0], MV_BLACK);
 }
 
+/* One small line above the tiles: what the controls do here. At most 53 letters. */
+static const char *mv_hint(const mustang_view_t *v)
+{
+    static const char *const hints[11] = {
+        "HOLD A MUTE  B FAVS  C TAP  D TONE  EDIT: PRESETS",
+        "HOLD A MUTE  B FAVS  C TAP  D TONE  EDIT: FAVS",
+        "TAP IN TIME   TURN: DIVISION   EDIT: BACK",
+        "TURN: ADJUST   HOLD D: CHANGE EFFECTS   EDIT: BACK",
+        "HOLD A MUTE  B FAVS  C TAP  D TONE  EDIT: EFFECTS",
+        "TURN: CHOOSE PRESET   PRESS: LISTEN   EDIT: DONE",
+        "",
+        "EDIT: KEEP EDITING",
+        "TURN: CHANGE EFFECT   PRESS: SETTINGS   EDIT: EXIT",
+        "SAVE REPLACES THIS PRESET IN THE AMP",
+        "TURN: ADJUST   EDIT: NEXT PAGE OR EFFECT",
+    };
+    if (v->link != MUSTANG_LINK_READY || v->layout > 10) return hints[6];
+    if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
+    return v->layout == 9 && !v->swapped ? "NOTHING NEW TO SAVE" : hints[v->layout];
+}
+
 /* Paints only what changed since the last call. Set d->valid to 0 to repaint all. */
 static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint8_t dots, uint8_t red)
 {
@@ -434,6 +457,10 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link || quiet) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
+    if (all || mv_hint(&d->v) != mv_hint(v)) {
+        MV_FILL(0, MV_HINT_Y, 320, 7, MV_BLACK);
+        if (*mv_hint(v)) mv_center(0, 320, MV_HINT_Y, mv_hint(v), 1, MV_HINT_INK, MV_BLACK);
+    }
     if (v->link != MUSTANG_LINK_READY) {
         if (link && v->link == MUSTANG_LINK_BT_OFF) {
             mv_center(0, 320, 136, "PRESS EDIT TO TURN ON", 2, MV_WHITE, MV_BLACK);

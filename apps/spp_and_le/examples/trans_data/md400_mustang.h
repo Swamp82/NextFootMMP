@@ -162,6 +162,7 @@ typedef struct {
     uint8_t favorite_note;   /* bit per favorite: just stored */
     uint8_t favorite_failed; /* ... but could not be saved */
     uint8_t swapped;         /* an effect or its settings changed and not saved */
+    uint8_t leaving;         /* EDIT is being held to leave for the MIDI screens */
     uint8_t set_model;       /* model whose settings are open, plus one, or 0 */
     uint8_t set_page;
     uint8_t save;            /* 1 saving to the amp, 2 saved, 3 not saved */
@@ -1771,6 +1772,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->delay_ms = s->delay_ms;
     v->mod_ms = s->mod_ms;
     v->swapped = s->swapped;
+    v->leaving = 0;
     v->set_model = s->set_open ? s->set_model : 0;
     v->set_page = s->set_page;
     if (s->set_open) { /* in place of the tone knobs */

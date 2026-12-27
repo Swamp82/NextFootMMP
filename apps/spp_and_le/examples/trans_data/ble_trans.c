@@ -7986,6 +7986,8 @@ void md400_mustang_view_get(mustang_view_t *view)
         lowest = (u8)pages;
     }
     view->memory = (u8)(lowest + 1);
+    view->leaving = md400_edit_key_stable && (md400_mustang_tone < 2) &&
+                    (md400_edit_key_press_ticks >= (1000 / MD400_EDIT_KEY_SCAN_MS));
     if (md400_mustang_tapping && ((view->link != MUSTANG_LINK_READY) ||
         ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
         md400_mustang_tap_set(0);
