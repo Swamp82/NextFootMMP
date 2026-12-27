@@ -102,7 +102,7 @@ int main(void)
     show("985-change.ppm", &d, 2, 8, 41, 0, 15, 11, 0, "SURF    TWANG   ");
     models[2] = 18; show("986-changed.ppm", &d, 2, 8, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("986a-ask.ppm", &d, 2, 9, 41, 0, 15, 15, 0, "SURF    TWANG   ");
-    { static const int16_t sets[4][4] = {{40, 46, -120, 32}, {120, 70, 40, 90}, {1000, 0, 0, 0}, {40, 45, 60, 0}}; int16_t kept[4]; uint8_t known = tone_known, none = tone_none; tone_none = 0;
+    { static const int16_t sets[4][4] = {{40, 46, -120, 32}, {120, 70, 40, 90}, {1000, 0, 0, 0}, {40, 45, 60, 0}}; int16_t kept[4]; uint8_t known = tone_known, none = tone_none; tone_none = 0; tone_known = 0x3f;
       memcpy(kept, tones, 8);
       sm = 19; memcpy(tones, sets[0], 8); show("986b-tape.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
       sm = 20; sp = 0; memcpy(tones, sets[3], 8); show("986c-mod1.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
