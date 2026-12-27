@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Double-click Windows updater. Flash policy stays in nexfoot_update.py, looks in updater_window.py."""
 import json
+import re
+import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import nexfoot_paths
@@ -20,6 +23,7 @@ from nexfoot_update import update  # noqa: E402
 
 CONNECT, CHECK, INSTALL, DONE = range(4)
 HELP_AFTER_S = 15
+PAGE = "https://swampguitargear.github.io/NextFootMMP/"
 CONNECT_HELP = """1.  Switch the pedal off, then connect it to this PC by USB.
 2.  Hold its power button for two seconds and let go.
 
@@ -36,6 +40,27 @@ START_HELP = """The firmware is installed and verified, but the pedal has not st
 
 Press its power button briefly now, with the USB cable still connected."""
 KEEP = "\n\nKeep the backup private: it holds your presets and Bluetooth keys."
+
+
+def number(version):
+    """mmp-0.1.47 as (0, 1, 47), or None for anything else, such as a local build."""
+    found = re.fullmatch(r"mmp-(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(map(int, found.groups())) if found else None
+
+
+def newer_version(version):
+    """The page's version if it is newer than this one, else None. Never stands in the way of an update."""
+    try:
+        with urllib.request.urlopen(PAGE + "firmware/latest.json", timeout=5) as reply:
+            latest = json.loads(reply.read(10000))["version"]
+        return latest if number(latest) > number(version) else None
+    except Exception:  # offline, or an answer that isn't understood
+        return None
+
+
+def open_page():
+    # Through the desktop, so the browser doesn't get this program's administrator rights.
+    subprocess.Popen(["explorer.exe", PAGE])
 
 
 def wait_for_pedal(ui):
@@ -74,6 +99,15 @@ def converse(ui, package):
     manifest, image = load_package(package)
     version = manifest["version"]
     ui.set_version(version)
+    ui.show(CONNECT, "Looking for a newer version...")
+    newer = newer_version(version)
+    if newer and ui.ask(CONNECT, f"{newer} is available", f"This updater installs {version}, which is older.\n\n"
+                        "The new version comes with its own updater, which you can download from the page.",
+                        "GET THE NEW VERSION", "USE THIS ONE"):
+        open_page()
+        ui.show(CONNECT, "Download the new updater",
+                f"The page is opening in your browser:\n{PAGE}\n\nClose this window and run the new one.", ("CLOSE",))
+        return
     ui.show(CONNECT, "Connect your pedal", CONNECT_HELP)
     wait_for_pedal(ui)
     ui.show(CHECK, "Found it. Checking...", "Nothing is written yet.")

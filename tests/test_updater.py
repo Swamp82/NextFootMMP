@@ -1,4 +1,6 @@
 """Updater against a simulated pedal with USB faults. Run: python tests/test_updater.py"""
+import io
+import json
 import random
 import sys
 import tempfile
@@ -139,7 +141,7 @@ class Screen:
 
 
 class Conversation(unittest.TestCase):
-    def talk(self, changed, press, start=None, later=None):
+    def talk(self, changed, press, start=None, later=None, newer=None):
         calls, ui = [], Screen(press)
 
         def update(*_, write, rewrite=False, progress=None):
@@ -152,10 +154,13 @@ class Conversation(unittest.TestCase):
             return {"changedSectors": changed}
         with mock.patch.object(mmp_updater, "load_package", lambda p: ({"version": "v9"}, b"")), \
                 mock.patch.object(mmp_updater, "wait_for_pedal"), \
+                mock.patch.object(mmp_updater, "newer_version", lambda v: newer), \
+                mock.patch.object(mmp_updater, "open_page") as opened, \
                 mock.patch.object(mmp_updater, "update", update), \
                 mock.patch.object(mmp_updater, "wait_runtime", side_effect=later):
             mmp_updater.work(ui, "package")
         self.assertIn(ui.busy, ([], [True, False]))
+        self.opened = opened.call_count
         return calls, ui.asked, "\n".join(ui.shown)
 
     def test_same_version_asks_before_reinstalling(self):
@@ -166,6 +171,13 @@ class Conversation(unittest.TestCase):
         self.assertIn("Nothing was written", said)
         self.assertEqual(self.talk(0, True)[0], [(False, False), (True, True)])
         self.assertEqual(self.talk(5, True)[0], [(False, False), (True, False)])
+
+    def test_newer_version_is_offered_and_not_forced(self):
+        calls, asked, said = self.talk(5, True, newer="v10")
+        self.assertEqual((calls, asked, self.opened), ([], ["GET THE NEW VERSION"], 1))
+        self.assertIn("v10 is available", said)
+        calls, asked, _ = self.talk(5, False, newer="v10")
+        self.assertEqual((calls, asked, self.opened), ([(False, False)], ["GET THE NEW VERSION", "INSTALL"], 0))
 
     def test_nothing_is_written_without_the_button(self):
         for press in (False, None):
@@ -186,6 +198,25 @@ class Conversation(unittest.TestCase):
         said = self.talk(5, True, start=RuntimeError("could not write"))[2]
         self.assertIn("Stopped\ncould not write", said)
         self.assertNotIn("Done!", said)
+
+
+class Newer(unittest.TestCase):
+    def look(self, mine, reply):
+        side = reply if isinstance(reply, Exception) else None
+        with mock.patch.object(mmp_updater.urllib.request, "urlopen", side_effect=side,
+                               return_value=None if side else io.BytesIO(reply)):
+            return mmp_updater.newer_version(mine)
+
+    def test_only_a_newer_version_counts(self):
+        page = json.dumps({"version": "mmp-0.1.100"}).encode()
+        self.assertEqual(self.look("mmp-0.1.47", page), "mmp-0.1.100")  # by number, not by letter
+        for mine in ("mmp-0.1.100", "mmp-0.1.101", "mmp-0.2.0", "local build"):
+            self.assertIsNone(self.look(mine, page))
+
+    def test_no_internet_or_nonsense_is_ignored(self):
+        for reply in (OSError("offline"), TimeoutError(), b"", b"<html>sign in</html>", b"[]", b"{}", b'{"version": 7}',
+                      b'{"version": "mmp-9"}'):
+            self.assertIsNone(self.look("mmp-0.1.47", reply))
 
 
 class Waiting(unittest.TestCase):
