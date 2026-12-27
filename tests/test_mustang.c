@@ -28,7 +28,7 @@ static uint8_t pump(uint32_t limit)
 {
     uint32_t end = now + limit;
     for (; now != end; now += 2) {
-        uint8_t n = mustang_next(&s, now, out), beat = s.sending == MUSTANG_SEND_BEAT || s.sending == MUSTANG_SEND_READ;
+        uint8_t n = mustang_next(&s, now, out), beat = s.sending == MUSTANG_SEND_BEAT || s.sending == MUSTANG_SEND_READ || s.sending == MUSTANG_SEND_TEMPO_READ;
         if (!n) continue;
         mustang_sent(&s, now);
         if (!beat) return n;
@@ -293,6 +293,74 @@ static int is_model(uint8_t effect, const char *top, const char *bottom)
            !strcmp(mustang_models[v.models[effect] - 1].top, top) &&
            !strcmp(mustang_models[v.models[effect] - 1].bottom, bottom);
 }
+static void amp_rate(const char *node, const char *param, float value)
+{
+    uint8_t b[32] = {0x0a}, n = 1, k = (uint8_t)strlen(node);
+    b[n++] = k; memcpy(b + n, node, k); n = (uint8_t)(n + k);
+    k = (uint8_t)strlen(param); b[n++] = 0x12; b[n++] = k; memcpy(b + n, param, k); n = (uint8_t)(n + k);
+    b[n++] = 0x1d; memcpy(b + n, &value, 4); n = (uint8_t)(n + 4);
+    amp_reply(9, b, n, 117, 0);
+}
+/* Speeds of the delay and modulation, and the lights that show them. */
+static void lights(void)
+{
+    mustang_view_t v;
+    mustang_lights_t l;
+    uint32_t t, lit[4] = {0, 0, 0, 0}, flashes[4] = {0, 0, 0, 0};
+    int i, asked = 0, rate = 0;
+    uint8_t was = 0, is;
+    start(5000); s.names = names; amp_slot(4);
+    for (i = 0; i < 3000; ++i, now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_TEMPO_READ) { asked++;
+            if (s.sending_arg == MUSTANG_TIMES) rate += is_hex((uint8_t)(out[2] + 3), "3500110a0f5a0d0a036d6f641206726174" "65687a"); }
+        mustang_sent(&s, now); }
+    CHECK(asked == MUSTANG_TEMPOS * MUSTANG_TEMPO_TRIES && rate == MUSTANG_TEMPO_TRIES);
+    amp_rate("mod", "ratehz", 0.5f); amp_rate("delay", "dlytime", 0.4f); mustang_view(&s, &v);
+    CHECK(v.mod_ms == 2000 && v.delay_ms == 400);
+    amp_rate("mod", "ratehz", 0.0f); amp_rate("reverb", "ratehz", 3.0f); mustang_view(&s, &v); CHECK(v.mod_ms == 2000);
+    amp_slot(7); mustang_view(&s, &v); CHECK(!v.mod_ms && !v.delay_ms);
+    amp_rate("delay", "time", 0.5f); amp_rate("mod", "ratehz", 5.0f); asked = 0;
+    for (i = 0; i < 3000; ++i, now += 2) if (mustang_next(&s, now, out)) {
+        asked += s.sending == MUSTANG_SEND_TEMPO_READ; mustang_sent(&s, now); }
+    CHECK(!asked);
+
+    /* Not before the names, nor about places without an effect; and few of them. */
+    {
+        static uint8_t window[MUSTANG_WINDOW];
+        uint32_t chosen = now, first = 0;
+        s.window = window; amp_slot(8); asked = rate = 0;
+        for (i = 0; i < 600; ++i, now += 2) if (mustang_next(&s, now, out)) {
+            asked += s.sending == MUSTANG_SEND_TEMPO_READ; mustang_sent(&s, now); }
+        CHECK(!asked);
+        s.models_seen = 1; s.models[1] = MUSTANG_NONE; s.models[2] = 18; s.select_ms = chosen = now;
+        for (i = 0; i < 4000; ++i, now += 2) if (mustang_next(&s, now, out)) {
+            if (s.sending == MUSTANG_SEND_TEMPO_READ) { asked++; rate += s.sending_arg == MUSTANG_TIMES; if (!first) first = now; }
+            mustang_sent(&s, now); }
+        CHECK(asked == MUSTANG_TIMES * MUSTANG_TEMPO_TRIES && !rate && first - chosen >= MUSTANG_TEMPO_MS);
+        s.window = 0;
+        memset(&v, 0, sizeof(v)); v.on = 0x0f; v.known = 0x07; CHECK(mustang_present(&v) == 0x07);
+        v.models[0] = 1; v.models[1] = MUSTANG_NONE; CHECK(mustang_present(&v) == 0x05);
+    }
+
+    /* Stomp on, modulation on at 5 Hz, delay off at 500 ms, reverb off. */
+    memset(&l, 0, sizeof(l));
+    for (t = 10000; t < 20000; t += 2) {
+        is = mustang_lights(&l, 15, 3, 200, 500, 9000, t);
+        for (i = 0; i < 4; ++i) { lit[i] += is >> i & 1; flashes[i] += (is & ~was) >> i & 1; }
+        was = is;
+    }
+    CHECK(lit[0] == 5000 && lit[1] > 2450 && lit[1] < 2750 && flashes[1] >= 48 && flashes[1] <= 50);
+    CHECK(lit[2] == flashes[2] && flashes[2] >= 19 && flashes[2] <= 20); /* each lasts one call */
+    CHECK(lit[3] == flashes[3] && flashes[3] >= 4 && flashes[3] <= 5);
+    /* On the beat of the last tap; a slow one still shows it is on; lit at once when switched on. */
+    memset(&l, 0, sizeof(l)); mustang_lights(&l, 4, 4, 0, 500, 9000, 10000);
+    CHECK(mustang_lights(&l, 4, 4, 0, 500, 9000, 11010) == 4 && mustang_lights(&l, 4, 4, 0, 500, 9000, 11300) == 0);
+    mustang_lights(&l, 2, 0, 10000, 0, 0, 29898);
+    CHECK(mustang_lights(&l, 2, 0, 10000, 0, 0, 29900) == 0 && mustang_lights(&l, 2, 2, 10000, 0, 0, 29902) == 2);
+    CHECK(mustang_lights(&l, 2, 2, 10000, 0, 0, 39500) == 2 && mustang_lights(&l, 2, 2, 10000, 0, 0, 39700) == 0);
+    CHECK(mustang_lights(&l, 0, 15, 200, 500, 0, 40000) == 0); /* state not known */
+}
+
 /* The names of the effects, from the packed preset. */
 static void models(void)
 {
@@ -601,18 +669,6 @@ static void storm(void)
         for (i = 0; i < 1000; ++i, now += 2) if (mustang_next(&s, now, out)) { reads += s.sending == MUSTANG_SEND_MODELS; mustang_sent(&s, now); }
         CHECK(reads >= 1);
     }
-}
-
-static void lights(void)
-{
-    mustang_view_t v;
-    memset(&v, 0, sizeof(v));
-    v.on = 0x0f; v.known = 0x07;
-    CHECK(mustang_lit(&v) == 0x07);              /* names not read yet */
-    v.models[0] = 1; v.models[1] = MUSTANG_NONE;
-    CHECK(mustang_lit(&v) == 0x05);              /* no mod in this preset */
-    v.models[2] = MUSTANG_NONE; CHECK(mustang_lit(&v) == 0x01);
-    v.on = 0; CHECK(!mustang_lit(&v));
 }
 
 int main(void)
