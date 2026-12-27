@@ -2,6 +2,7 @@
 import io
 import json
 import random
+import urllib.parse
 import sys
 import tempfile
 import unittest
@@ -248,7 +249,32 @@ class Links(unittest.TestCase):
         with mock.patch.object(mmp_updater.subprocess, "Popen") as run:
             mmp_updater.open_page()
             mmp_updater.open_page(mmp_updater.DONATE)
-        self.assertEqual([c.args[0][1] for c in run.call_args_list], [mmp_updater.PAGE, mmp_updater.DONATE])
+        self.assertEqual([c.args[0] for c in run.call_args_list],
+                         [f'explorer.exe "{url}"' for url in (mmp_updater.PAGE, mmp_updater.DONATE)])
+
+    def test_long_address_goes_through_a_shortcut(self):
+        url = mmp_updater.report_url("mmp-0.1.51", "Stopped", "x" * 400)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mmp_updater.subprocess, "Popen") as run, \
+                mock.patch.object(mmp_updater.tempfile, "gettempdir", return_value=folder):
+            mmp_updater.open_page(url)
+            shortcut = Path(folder) / "NextFootMMP report.url"
+            self.assertEqual(run.call_args.args[0], f'explorer.exe "{shortcut}"')
+            self.assertEqual(shortcut.read_text().splitlines(), ["[InternetShortcut]", "URL=" + url])
+
+    def test_report_is_filled_in_without_private_details(self):
+        home = Path(r"C:\Users\Jane Doe")
+        for path in (r"C:\Users\Jane Doe\Documents\x.flash", r"c:\users\jane doe\x", repr(r"C:\Users\Jane Doe\x"),
+                     r"D:\Users\Doe\x"):
+            with mock.patch.object(mmp_updater.Path, "home", return_value=home):
+                url = mmp_updater.report_url("mmp-0.1.51", "Stopped", f'cannot write "{path}" & more ' + "x" * 5000)
+            self.assertTrue(url.startswith(mmp_updater.REPORT + "?"))
+            self.assertLess(len(url), 2000)
+            self.assertRegex(url, r"^[A-Za-z0-9:/?=&%._~-]+$")  # nothing can end the quoted address early
+            form = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            self.assertEqual(form["title"], ["Problem with mmp-0.1.51"])
+            self.assertNotRegex(form["body"][0].lower(), "jane|doe")
+            for part in ("Screen: Stopped", "cannot write", "& more", "don't attach your backup"):
+                self.assertIn(part, form["body"][0])
 
 
 class Logo(unittest.TestCase):

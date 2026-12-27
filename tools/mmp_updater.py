@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Double-click Windows updater. Flash policy stays in nexfoot_update.py, looks in updater_window.py."""
 import json
+import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -25,6 +28,7 @@ CONNECT, CHECK, INSTALL, DONE = range(4)
 HELP_AFTER_S = 15
 PAGE = "https://swampguitargear.github.io/NextFootMMP/"
 DONATE = "https://paypal.me/dfesteves"
+REPORT = "https://github.com/Swampguitargear/NextFootMMP/issues/new"
 CONNECT_HELP = """1.  Switch the pedal off, then connect it to this PC by USB.
 2.  Hold its power button for two seconds and let go.
 
@@ -61,7 +65,38 @@ def newer_version(version):
 
 def open_page(url=PAGE):
     # Through the desktop, so the browser doesn't get this program's administrator rights.
-    subprocess.Popen(["explorer.exe", url])
+    if len(url) > 250:  # Explorer cuts addresses at 259 characters, but not those in a shortcut
+        shortcut = Path(tempfile.gettempdir()) / "NextFootMMP report.url"
+        shortcut.write_text(f"[InternetShortcut]\nURL={url}\n", encoding="ascii")
+        url = shortcut
+    subprocess.Popen(f'explorer.exe "{url}"')
+
+
+def private(text):
+    """The text without the user's folder, which usually holds their name."""
+    home = str(Path.home())
+    for path in (home.replace("\\", "\\\\"), home):
+        text = re.sub(re.escape(path), "~", text, flags=re.IGNORECASE)
+    return re.sub(r"(?i)[a-z]:[\\/]+users[\\/]+[^\\/\s'\"]+", "~", text)
+
+
+def report_url(version, screen, failure=""):
+    """A filled-in problem report. The user reads it on GitHub and decides whether to send it."""
+    body = f"""**What happened?**
+
+
+**What did you do just before?**
+
+
+---
+Updater: {version}
+Windows: {platform.version()}
+Screen: {screen}
+Error: {private(failure)[:400] or "none"}
+
+This report is public. Please don't attach your backup file: it holds your Bluetooth keys."""
+    return REPORT + "?" + urllib.parse.urlencode({"title": f"Problem with {version}", "body": body},
+                                                 quote_via=urllib.parse.quote)
 
 
 def wait_for_pedal(ui):
@@ -135,8 +170,9 @@ def work(ui, package):
     try:
         converse(ui, package)
     except Exception as error:
+        ui.failure = str(error)
         ui.show(CONNECT, "Stopped", f"{error}\n\nIf the pedal does not start, close this window, enter update mode "
-                "again and rerun this program.", ("CLOSE",))
+                "again and rerun this program.\n\nStill stuck? Press Report a problem, at the top.", ("CLOSE",))
 
 
 def check(package):
@@ -163,7 +199,8 @@ def main():
             raise SystemExit(1)
         return
     from updater_window import Window
-    window = Window(lambda ui: work(ui, package), donate=lambda: open_page(DONATE))
+    window = Window(lambda ui: work(ui, package), donate=lambda: open_page(DONATE),
+                    report=lambda *seen: open_page(report_url(*seen)))
     window.run()
 
 

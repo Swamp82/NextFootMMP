@@ -39,7 +39,7 @@ def logo_gray(size):
 
 
 class Window:
-    def __init__(self, work, donate):
+    def __init__(self, work, donate, report):
         import tkinter as tk
         try:  # sharp text on scaled displays
             import ctypes
@@ -50,6 +50,7 @@ class Window:
         self.root = root = tk.Tk()
         self.k = k = max(1.0, min(root.winfo_fpixels("1i") / 96, (root.winfo_screenheight() - 90) / HEIGHT))
         self.calls, self.answer = queue.Queue(), queue.Queue()
+        self.number, self.failure = "", ""
         self.busy, self.done, self.tick, self.stage = False, None, 0, 0
         root.title("NextFootMMP updater - Swamp Guitar Gear")
         root.configure(bg=BLACK)
@@ -67,12 +68,9 @@ class Window:
         self.text(170, 18, "SWAMP GUITAR GEAR", 11, GRAY, bold=True)
         self.text(168, 36, "Fender Mustang Micro Plus\nRemote Controller", 27, WHITE, bold=True)
         self.version = self.text(170, 134, "", 11, COLORS[0], bold=True)
-        edge = tk.Frame(root, bg=COLORS[0])  # far from INSTALL
-        edge.place(x=int((WIDTH - 158) * k), y=int(132 * k), width=int(130 * k), height=int(26 * k))
-        self.donate = tk.Button(edge, text="Donate with PayPal", font=self.font(9, True), fg=WHITE, bg=BLACK,
-                                activeforeground=BLACK, activebackground=COLORS[0], relief="flat", bd=0,
-                                cursor="hand2", command=donate)
-        self.donate.pack(fill="both", expand=True, padx=max(1, int(1.5 * k)), pady=max(1, int(1.5 * k)))
+        self.donate = self.link(WIDTH - 158, "Donate with PayPal", COLORS[0], donate)
+        self.report = self.link(WIDTH - 298, "Report a problem", GRAY, lambda: report(
+            self.number, c.itemcget(self.title, "text"), self.failure))
         self.bars = [c.create_rectangle(0, 0, 0, 0, width=0) for _ in range(BARS)]
         self.steps = []
         for i, name in enumerate(STEPS):
@@ -94,6 +92,16 @@ class Window:
     def text(self, x, y, text, size, ink, bold=False):
         return self.canvas.create_text(*self.at(x, y), text=text, anchor="nw", fill=ink, font=self.font(size, bold),
                                        width=int((WIDTH - 28 - x) * self.k))
+
+    def link(self, x, text, color, command):
+        """An outlined button in the header, far from INSTALL."""
+        k = self.k
+        edge = self.tk.Frame(self.root, bg=color)
+        edge.place(x=int(x * k), y=int(132 * k), width=int(130 * k), height=int(26 * k))
+        button = self.tk.Button(edge, text=text, font=self.font(9, True), fg=WHITE, bg=BLACK, activeforeground=BLACK,
+                                activebackground=color, relief="flat", bd=0, cursor="hand2", command=command)
+        button.pack(fill="both", expand=True, padx=max(1, int(1.5 * k)), pady=max(1, int(1.5 * k)))
+        return button
 
     def button(self, main):
         ink, back = (BLACK, COLORS[2]) if main else (WHITE, "#2a2a2a")
@@ -118,6 +126,7 @@ class Window:
 
     # Called from the worker thread, through the queue. ------------------------------------------
     def set_version(self, version):
+        self.number = version
         self.calls.put(lambda: self.canvas.itemconfig(self.version, text=f"Nexfoot firmware {version}"))
 
     def show(self, stage, title, body="", buttons=()):
