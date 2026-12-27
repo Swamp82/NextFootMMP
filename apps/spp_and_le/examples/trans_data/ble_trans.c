@@ -153,6 +153,7 @@ enum {
     MD400_PERSIST_MSG_BLE_PAIR,
     MD400_PERSIST_MSG_MUSTANG_FAVORITE,
     MD400_PERSIST_MSG_MUSTANG_PEDAL,
+    MD400_PERSIST_MSG_MUSTANG_AMP, /* arg0: 1 look for the next amp, 0 store the lock */
 };
 
 static volatile u8 md400_persist_in_task;
@@ -609,6 +610,7 @@ u16 trans_comm_connected_handle_get(void)
 #define MD400_VM_BT_ENABLE_ID  104
 #define MD400_VM_PEDAL_MODE_ID 105
 #define MD400_VM_PEDAL_CAL_ID  106
+#define MD400_VM_MUSTANG_AMP_ID 107
 
 enum {
     MD400_PEDAL_MODE_EXP = 0,
@@ -3122,6 +3124,7 @@ static u32 md400_mustang_tap_ms;
 /* What the expression pedal controls in each preset, after four bytes that mark the record. */
 static u8 md400_mustang_pedals[4 + MUSTANG_PRESETS] = {'M', 'P', 'E', 'D'};
 static void md400_mustang_pedals_save_now(void);
+static void md400_mustang_amp_now(u8 next);
 #define MD400_MUSTANG_LEAVE_HOLD_MS 3000
 static u8 md400_mustang_editing;  /* favorites: 1 editing, 2 asking whether to save */
 static u8 md400_mustang_edit_slot;
@@ -7604,7 +7607,7 @@ static void md400_mustang_tap_set(u8 on)
     trans_mustang_tap_open(on);
 }
 
-static u8 md400_mustang_about; /* the About screen is open */
+static u8 md400_mustang_about; /* open: 1 the About screen, 2 the Bluetooth page */
 
 static void md400_mustang_leave(void)
 {
@@ -7623,6 +7626,54 @@ static void md400_mustang_leave(void)
     md400_sync_ms32_encoder_runtime_values();
     md400_ui_display_sync();
     md400_mustang_link_refresh();
+}
+
+static void md400_mustang_amp_load(void)
+{
+    trans_amp_lock_t *lock = trans_mustang_amp_lock();
+
+    if ((syscfg_read(MD400_VM_MUSTANG_AMP_ID, lock, sizeof(*lock)) != (int)sizeof(*lock)) ||
+        memcmp(lock->magic, "MAMP", 4)) {
+        memset(lock, 0, sizeof(*lock));
+        memcpy(lock->magic, "MAMP", 4);
+    }
+}
+
+/* On app_core only: flash and the link. */
+static void md400_mustang_amp_now(u8 next)
+{
+    if (!next) {
+        trans_amp_lock_t *lock = trans_mustang_amp_lock();
+        if (syscfg_write(MD400_VM_MUSTANG_AMP_ID, lock, sizeof(*lock)) != (int)sizeof(*lock)) {
+            md400_mustang_knob_ms = sys_timer_get_ms();
+            md400_mustang_knob = 8;
+        }
+        return;
+    }
+    trans_mustang_amp_next();
+    if (trans_comm_connected_handle) { /* searching starts again by itself */
+        ble_comm_disconnect(trans_comm_connected_handle);
+    } else {
+        md400_mustang_link_refresh();
+    }
+}
+
+static void md400_mustang_bt_press(u8 control)
+{
+    if (control == 1) {
+        if (md400_bt_user_enable_load()) {
+            md400_persist_submit(MD400_PERSIST_MSG_MUSTANG_AMP, 1, 0);
+        }
+    } else if (control == 2) {
+        if (trans_mustang_amp_lock_toggle() && md400_persist_submit(MD400_PERSIST_MSG_MUSTANG_AMP, 0, 0)) {
+            md400_mustang_knob_ms = sys_timer_get_ms();
+            md400_mustang_knob = 8;
+        }
+    } else if (control == 3) {
+        md400_bt_set_user_enable(!md400_bt_user_enable_load());
+    } else {
+        md400_mustang_about = 0;
+    }
 }
 
 static void md400_mustang_pedals_load(void)
@@ -7801,6 +7852,10 @@ static void md400_mustang_swap_done(void)
 
 static void md400_mustang_gesture(u8 event, u8 control)
 {
+    if ((md400_mustang_about == 2) && (event == MD400_EVENT_ENCODER_SHORT)) {
+        md400_mustang_bt_press(control);
+        return;
+    }
     if (md400_mustang_about) { /* any press closes it, and does nothing else */
         if ((event == MD400_EVENT_ENCODER_SHORT) || (event == MD400_EVENT_ENCODER_LONG) ||
             (event == MD400_EVENT_COMBO_SHORT) || (event == MD400_EVENT_COMBO_LONG)) {
@@ -7898,10 +7953,13 @@ static void md400_mustang_gesture(u8 event, u8 control)
         }
         return;
     }
-    if ((event == MD400_EVENT_COMBO_LONG) && (control == 0x03)) {
+    if ((event == MD400_EVENT_COMBO_LONG) && ((control == 0x03) || (control == 0x0c))) {
         md400_mustang_tone = 0;
         md400_mustang_knob = 0;
-        md400_mustang_about = 1;
+        md400_mustang_about = (control == 0x03) ? 1 : 2;
+        if (md400_mustang_about == 2) {
+            trans_mustang_boost(0); /* while the amp is still there to hear it */
+        }
         return;
     }
     if ((control == 0x06) && ((event == MD400_EVENT_COMBO_SHORT) || (event == MD400_EVENT_COMBO_LONG))) {
@@ -8104,7 +8162,7 @@ void md400_mustang_view_get(mustang_view_t *view)
             md400_mustang_tone = (view->save == 2) ? 0 : 2; /* not saved: stay */
         }
     }
-    view->layout = md400_mustang_about ? MUSTANG_LAYOUT_ABOUT : view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
+    view->layout = md400_mustang_about ? ((md400_mustang_about == 1) ? MUSTANG_LAYOUT_ABOUT : MUSTANG_LAYOUT_BT) : view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_editing ? md400_mustang_draft : md400_mustang_favorites,
            sizeof(view->favorites));
@@ -8153,6 +8211,9 @@ void md400_mustang_view_get(mustang_view_t *view)
     }
     if ((view->link == MUSTANG_LINK_READY) && ((view->layout == 9) || (view->layout == 10))) {
         leds = view->swapped ? 0x0f : 0x0c; /* A and B once there is something to save */
+    }
+    if (view->layout == MUSTANG_LAYOUT_BT) {
+        leds = (view->amp_lock ? BIT(1) : 0) | ((view->link != MUSTANG_LINK_BT_OFF) ? BIT(2) : 0);
     }
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;
@@ -11055,6 +11116,7 @@ static void md400_control_init(void)
     md400_store_load();
     md400_mustang_favorites_load();
     md400_mustang_pedals_load();
+    md400_mustang_amp_load();
     md400_pedal_header_load();
     md400_pedal_mode_load();
     md400_pedal_cal_load();
@@ -13258,6 +13320,10 @@ static void md400_persist_app_callback(void *priv)
 
         case MD400_PERSIST_MSG_MUSTANG_PEDAL:
             md400_mustang_pedals_save_now();
+            break;
+
+        case MD400_PERSIST_MSG_MUSTANG_AMP:
+            md400_mustang_amp_now(msg.arg0);
             break;
 
         case MD400_PERSIST_MSG_NB_NOTIFY:

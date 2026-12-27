@@ -132,6 +132,14 @@ int trans_ble_midi_client_send_now(const u8 *data, u16 len);
 #include "md400_mustang.h"
 /* Fender Mustang Micro Plus link. */
 u8 trans_mustang_is_ready(void);
+typedef struct {
+    u8 magic[4];
+    u8 amp[7]; /* address and its type */
+    u8 on;
+} trans_amp_lock_t;
+trans_amp_lock_t *trans_mustang_amp_lock(void);
+u8 trans_mustang_amp_lock_toggle(void); /* 1 if it changed */
+void trans_mustang_amp_next(void);      /* call before disconnecting: another amp goes first */
 void trans_mustang_midi(const u8 *data, u16 len);
 void trans_mustang_tick(void);
 void trans_mustang_names(char *names, u8 *window); /* 100 x 16 and MUSTANG_WINDOW bytes, or NULL */

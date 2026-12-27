@@ -26,14 +26,14 @@ static void save(const char *file)
     }
     fclose(f);
 }
-static uint8_t boost;
+static uint8_t boost, locked;
 static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t layout, uint8_t preset, uint8_t pending,
                  uint8_t known, uint8_t on, uint8_t previous, const char *name)
 {
     mustang_view_t v;
     mustang_drawn_t fresh; static u16 kept[320 * 176];
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
-    v.boost = boost; v.boost_by = 40; v.swapped = swapped; v.leaving = leaving; v.exp = pedal; v.pedal = has; v.pedal_here = here; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
+    v.amp_lock = locked; v.amp[0] = 0x3f; v.amp[1] = 0xa2; v.boost = boost; v.boost_by = 40; v.swapped = swapped; v.leaving = leaving; v.exp = pedal; v.pedal = has; v.pedal_here = here; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
     v.dial = dial; v.dial_known = layout == 3 || layout == 10 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
     v.tap_at = tap_at; if (layout == 2) { memcpy(v.dials, beats, sizeof(beats)); v.mod_ms = 1000; v.hall_ms = 800; }
@@ -51,6 +51,8 @@ int main(void)
     for (step = 0; step < MV_WELCOME_STEPS; ++step) {
         mustang_welcome_paint(step);
         if (step == 14) save("01-welcome-growing.ppm");
+        if (step == MV_LOGO_STEPS - 1) save("011-welcome-logo.ppm");
+        if (step == MV_LOGO_STEPS + 22) save("012-welcome-name.ppm");
     }
     save("02-welcome.ppm");
     show("1-search.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
@@ -128,6 +130,14 @@ int main(void)
     show("9886-about.ppm", &d, 2, 11, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("9887-about-search.ppm", &d, 1, 11, 255, 0, 0, 0, 255, "");
     show("9888-search.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
+    show("9891-bt.ppm", &d, 2, 12, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    locked = 1; show("9892-bt-locked.ppm", &d, 2, 12, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    show("9893-bt-search.ppm", &d, 1, 12, 255, 0, 0, 0, 255, "");
+    show("9894-search-locked.ppm", &d, 1, 0, 255, 0, 0, 0, 255, "");
+    locked = 0; show("9895-bt-search.ppm", &d, 1, 12, 255, 0, 0, 0, 255, "");
+    show("9896-bt-off.ppm", &d, 0, 12, 255, 0, 0, 0, 255, "");
+    show("9897-off.ppm", &d, 0, 0, 255, 0, 0, 0, 255, "");
+    show("9898-bt.ppm", &d, 2, 12, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);
     return bad || outside;

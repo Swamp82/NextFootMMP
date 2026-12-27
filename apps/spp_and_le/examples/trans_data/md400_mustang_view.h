@@ -32,7 +32,9 @@
 #define MV_TILE_H 56
 #define MV_TILE_W 74
 
-#define MV_WELCOME_STEPS 33 /* the words, then 32 strips of the logo */
+#define MV_LOGO_STEPS    33 /* the words, then 32 strips of the logo */
+#define MV_BRAND         15 /* letters in SWAMP GUITAR GEAR */
+#define MV_WELCOME_STEPS (MV_LOGO_STEPS + 3 * (MV_BRAND + 4)) /* two sweeps over the letters, the second twice as fast */
 
 static const uint16_t mv_colors[4] = {0xfc60, 0x4d9f, 0x3f0c, 0xf6e6}; /* one per footswitch */
 
@@ -200,6 +202,14 @@ static void mv_name(const mustang_view_t *v)
     uint16_t ink = v->pending ? MV_GRAY : MV_WHITE;
     if (v->link == MUSTANG_LINK_BT_OFF) mv_split("BT IS   OFF", line);
     else if (v->link == MUSTANG_LINK_SEARCH) mv_split("LOOKING FOR AMP", line);
+    else if (v->layout == MUSTANG_LAYOUT_BT) {
+        uint8_t i, n;
+        mv_split(v->amp_lock ? "AMP     LOCKED" : "AMP     ANY AMP", line);
+        for (i = 0; i < 4; ++i) {
+            n = (uint8_t)(v->amp[i / 2] >> (i & 1 ? 0 : 4) & 15);
+            line[0][4 + i] = (char)(n < 10 ? '0' + n : 'A' - 10 + n);
+        }
+    }
     else if (v->preset >= MUSTANG_PRESETS) mv_split("READING AMP", line);
     else if (v->save && v->layout != 6) mv_split(v->save == 1 ? "SAVING" : v->save == 2 ? "SAVED" : "NOT     SAVED", line);
     else if (v->dial) mv_dial(v, line);
@@ -343,6 +353,17 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         if (i == 2 && v->swapped) mv_center(x, MV_TILE_W, MV_TILE_Y + 36, "NO SAVE", 1, MV_WHITE, MV_BLACK);
         return;
     }
+    if (v->layout == MUSTANG_LAYOUT_BT) {
+        static const char *const tops[4] = {"NEXT", "LOCK", "BT", "BACK"};
+        uint8_t bt = v->link != MUSTANG_LINK_BT_OFF, on = i == 1 ? v->amp_lock : i == 2 && bt;
+        uint8_t can = i > 1 || (i ? v->amp_lock || v->link == MUSTANG_LINK_READY : bt);
+        fill = on ? mv_colors[i] : MV_BLACK; ink = on ? MV_BLACK : can ? MV_WHITE : MV_DARK;
+        MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
+        if (!on) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, ink);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + (i == 3 ? 21 : 10), i || !v->amp_lock ? tops[i] : "FIND", 2, ink, fill);
+        if (i != 3) mv_center(x, MV_TILE_W, MV_TILE_Y + 32, i ? (on ? "ON" : "OFF") : v->amp_lock ? "AGAIN" : "AMP", 2, ink, fill);
+        return;
+    }
     if (v->layout == 7) { /* A or B: yes. C or D: no. */
         if (i & 1) return;
         MV_FILL(x, MV_TILE_Y, 154, MV_TILE_H, i ? MV_BLACK : mv_colors[2]);
@@ -403,8 +424,16 @@ static void mv_logo_rows(uint16_t left, uint16_t top, uint8_t y)
     }
 }
 
+/* One letter of the name, on three lines beside the logo. */
+static void mv_brand(uint8_t at, uint16_t ink)
+{
+    uint8_t line = at < 5 ? 0 : at < 11 ? 1 : 2;
+    static const uint8_t from[3] = {0, 5, 11}, left[3] = {198, 189, 207};
+    if (at < MV_BRAND) MV_TEXT((uint16_t)(left[line] + (at - from[line]) * 18), 14 + 26 * line, "SWAMPGUITARGEAR" + at, 1, 3, ink, MV_BLACK);
+}
+
 /* Shown once at power-on: the logo is drawn from the top while a sound wave grows
- * beside it in the switch colors. Call with 0, 1, ... MV_WELCOME_STEPS - 1. */
+ * beside it in the switch colors, then the switch colors run through the name. Call with 0, 1, ... MV_WELCOME_STEPS - 1. */
 static void mustang_welcome_paint(uint8_t step)
 {
     static const uint8_t half[16] = {4, 9, 16, 10, 20, 30, 18, 26, 32, 21, 28, 15, 22, 11, 7, 3};
@@ -415,7 +444,15 @@ static void mustang_welcome_paint(uint8_t step)
         mv_center(168, 148, 54, "MUSTANG", 2, MV_GRAY, MV_BLACK);
         mv_center(168, 148, 74, "MICRO PLUS", 2, MV_GRAY, MV_BLACK);
         mv_center(168, 148, 91, MUSTANG_VERSION, 1, MV_HINT_INK, MV_BLACK);
-    } else if (step < MV_WELCOME_STEPS) {
+    } else if (step >= MV_LOGO_STEPS) {
+        step -= MV_LOGO_STEPS;
+        if (!step) MV_FILL(168, 10, 148, 80, MV_BLACK);
+        if (step < 2 * (MV_BRAND + 4)) {
+            if (step & 1) return;
+            step /= 2;
+        } else step -= 2 * (MV_BRAND + 4);
+        for (i = 0; i < 5; ++i) if (step >= i) mv_brand((uint8_t)(step - i), i < 4 ? mv_colors[i] : MV_WHITE);
+    } else {
         mv_logo_rows(4, 8, (uint8_t)((step - 1) * 5));
         if (step & 1) return;
         i = (uint8_t)(step / 2 - 1);
@@ -457,7 +494,11 @@ static const char *mv_hint(const mustang_view_t *v)
         "SAVE REPLACES THIS PRESET IN THE AMP",
         "TURN: ADJUST   HOLD SWITCH: PEDAL   EDIT: NEXT",
     };
-    if (v->link != MUSTANG_LINK_READY) return "HOLD A+B: ABOUT THIS FIRMWARE";
+    if (v->layout == MUSTANG_LAYOUT_BT)
+        return v->link == MUSTANG_LINK_BT_OFF ? "PRESS C TO TURN BLUETOOTH ON" :
+               v->amp_lock ? "LOCK ON: CONNECTS TO THIS AMP ONLY" : "LOCK OFF: CONNECTS TO ANY MUSTANG MICRO PLUS";
+    if (v->link != MUSTANG_LINK_READY)
+        return v->amp_lock ? "LOCKED TO ONE AMP    HOLD C+D: CHANGE" : "HOLD A+B: ABOUT    HOLD C+D: BLUETOOTH";
     if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
     if (mv_boosted(v)) return "SOLO BOOST IS ON    B+C TOGETHER: NORMAL VOLUME";
     return v->layout == 9 && !v->swapped ? "NOTHING NEW TO SAVE" : hints[v->layout];
@@ -482,13 +523,15 @@ static void mv_about(void)
 static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint8_t dots, uint8_t red)
 {
     uint8_t all = !d->valid || d->v.layout == MV_ABOUT, i;
-    uint8_t link = all || d->v.link != v->link;
+    uint8_t bt = v->layout == MUSTANG_LAYOUT_BT;
+    uint8_t link = all || d->v.link != v->link || (d->v.layout == MUSTANG_LAYOUT_BT) != bt;
     uint8_t was = d->v.preset, is = v->preset;
     uint8_t area = (d->v.layout >= 6 || v->layout >= 6) && d->v.layout != v->layout; /* the tiles make way for a message */
     uint8_t quiet = area || (v->layout == 6 && (d->v.muted != v->muted || d->v.tuner_on != v->tuner_on));
-    uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout == 10 ? 3 : v->layout >= 8 ? 2 : 0;
-    uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 10 ? 3 : d->v.layout >= 8 ? 2 : 0;
+    uint8_t head = bt ? 4 : v->layout == 5 || v->layout == 7 ? 1 : v->layout == 10 ? 3 : v->layout >= 8 ? 2 : 0;
+    uint8_t head_was = d->v.layout == MUSTANG_LAYOUT_BT ? 4 : d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 10 ? 3 : d->v.layout >= 8 ? 2 : 0;
     uint8_t page = v->layout == 10 && (d->v.set_model != v->set_model || d->v.set_page != v->set_page || d->v.pedal != v->pedal);
+    if (bt && (d->v.amp_lock != v->amp_lock || memcmp(d->v.amp, v->amp, sizeof(v->amp)))) page = 1;
     uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && (d->v.tap_none != v->tap_none || d->v.dial_known != v->dial_known || d->v.tap_at != v->tap_at ||
                                        memcmp(d->v.dials, v->dials, sizeof(v->dials))));
 
@@ -504,7 +547,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     }
     if (head == 3) { if (all || page || head_was != 3) mv_settings_title(v); }
     else if (all || head != head_was)
-        MV_TEXT(8, 5, head == 1 ? "EDIT FAVOURITES   " : head ? "CHANGE EFFECTS    " : "MUSTANG MICRO PLUS", 18, 2,
+        MV_TEXT(8, 5, head == 1 ? "EDIT FAVOURITES   " : bt ? "BLUETOOTH         " : head ? "CHANGE EFFECTS    " : "MUSTANG MICRO PLUS", 18, 2,
                 head ? mv_colors[0] : MV_GRAY, MV_BLACK);
     if (link) MV_TEXT(244, 5, "BT", 2, 2, v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
     if (all || d->dots != dots || d->red != red) {
@@ -529,7 +572,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         MV_FILL(0, MV_HINT_Y, 320, 7, MV_BLACK);
         if (*mv_hint(v)) mv_center(0, 320, MV_HINT_Y, mv_hint(v), 1, mv_boosted(v) && !v->leaving ? mv_colors[0] : MV_HINT_INK, MV_BLACK);
     }
-    if (v->link != MUSTANG_LINK_READY) {
+    if (v->link != MUSTANG_LINK_READY && !bt) {
         if (link && v->link == MUSTANG_LINK_BT_OFF) {
             mv_center(0, 320, 136, "PRESS EDIT TO TURN ON", 2, MV_WHITE, MV_BLACK);
         } else if (link) {

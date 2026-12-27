@@ -94,6 +94,51 @@ static char (*trans_mustang_name_store)[MUSTANG_NAME_LEN];
  * asserts instead of returning NULL. */
 static u8 *trans_mustang_window;
 
+/* The amp last connected to: address and its type. */
+static u8 trans_amp[7];
+static trans_amp_lock_t trans_amp_lock; /* magic, address and type, on */
+static u8 trans_amp_skip;               /* let another amp answer first */
+static u32 trans_amp_skip_ms;
+#define TRANS_AMP_SKIP_MS 8000
+
+trans_amp_lock_t *trans_mustang_amp_lock(void)
+{
+    return &trans_amp_lock;
+}
+
+/* Locks to the connected amp, or unlocks. Returns 1 if that changed anything. */
+u8 trans_mustang_amp_lock_toggle(void)
+{
+    if (!trans_amp_lock.on && !trans_mustang_ready) {
+        return 0;
+    }
+    local_irq_disable();
+    if (!trans_amp_lock.on) {
+        memcpy(trans_amp_lock.amp, trans_amp, sizeof(trans_amp));
+    }
+    trans_amp_lock.on = !trans_amp_lock.on;
+    local_irq_enable();
+    return 1;
+}
+
+/* Before dropping the link: give any other amp the first chance. */
+void trans_mustang_amp_next(void)
+{
+    trans_amp_skip_ms = sys_timer_get_ms();
+    trans_amp_skip = !trans_amp_lock.on;
+}
+
+static u8 trans_amp_allowed(const u8 *address, u8 type)
+{
+    const u8 *amp = trans_amp_lock.on ? trans_amp_lock.amp : trans_amp;
+    u8 same = !memcmp(amp, address, 6) && (amp[6] == type);
+
+    if (trans_amp_lock.on) {
+        return same;
+    }
+    return !(same && trans_amp_skip && ((u32)(sys_timer_get_ms() - trans_amp_skip_ms) < TRANS_AMP_SKIP_MS));
+}
+
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
 static const u8 ble_midi_service_uuid128[16] = {0x03, 0xB8, 0x0E, 0x5A, 0xED, 0xE8, 0x4B, 0x33, 0xA7, 0x51, 0x6C, 0xE3, 0x4E, 0xC4, 0xC7, 0x00};
@@ -338,6 +383,9 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
         if (((report_pt->event_type == 0) || (report_pt->event_type == 1) || (report_pt->event_type == 4)) &&
             trans_adv_is_mustang(report_pt->data, report_pt->length)) {
             int ret;
+            if (!trans_amp_allowed(report_pt->address, report_pt->address_type)) {
+                break;
+            }
             ble_gatt_client_scan_enable(0);
             ret = ble_gatt_client_create_connection_request(report_pt->address, report_pt->address_type, 0);
             printf("[MUSTANG] found amp rssi=%d connect ret=%d\r\n", report_pt->rssi, ret);
@@ -345,6 +393,9 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
                 ble_gatt_client_scan_enable(1);
             } else {
                 trans_midi_scan_connect_enable = 0;
+                memcpy(trans_amp, report_pt->address, 6);
+                trans_amp[6] = report_pt->address_type;
+                trans_amp_skip = 0;
             }
             break;
         }
@@ -717,6 +768,10 @@ void trans_mustang_view(mustang_view_t *view)
     local_irq_disable();
     mustang_view(&trans_mustang, view);
     view->link = trans_mustang_ready ? MUSTANG_LINK_READY : MUSTANG_LINK_SEARCH;
+    view->amp_lock = trans_amp_lock.on;
+    /* Whichever end the maker's part of the address is, the other end is in this. */
+    view->amp[0] = trans_amp[0] ^ trans_amp[5];
+    view->amp[1] = trans_amp[1] ^ trans_amp[4];
     local_irq_enable();
 }
 

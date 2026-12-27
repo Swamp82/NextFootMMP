@@ -47,6 +47,7 @@
 #define MUSTANG_DIAL_GAP_MS   50   /* between changes while a knob turns */
 #define MUSTANG_DIAL_CHECK_MS 400  /* then read back what the amp kept */
 #define MUSTANG_LAYOUT_ABOUT  11
+#define MUSTANG_LAYOUT_BT     12
 #define MUSTANG_VOLUME_MAX    (-100) /* -10.0 dB: these are headphones */
 #define MUSTANG_BOOST         40     /* 4.0 dB louder for a solo, up to that limit */
 #define MUSTANG_MUTED         (-400) /* -40.0 dB, the lowest volume */
@@ -181,6 +182,8 @@ typedef struct {
     uint8_t memory;          /* one more than the fewest free 128-byte pages since power-on; 0 hides it */
     const char (*names)[MUSTANG_NAME_LEN]; /* all presets, or 0 */
     char name[MUSTANG_NAME_LEN + 1];
+    uint8_t amp_lock;       /* only this amp may connect */
+    uint8_t amp[2];         /* a short code that tells amps apart */
 } mustang_view_t;
 
 typedef struct {
@@ -1958,6 +1961,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->boost_by = mustang_boost_by(s);
     v->muted = s->muted;
     v->tuner_on = s->tuner_on;
+    v->amp_lock = v->amp[0] = v->amp[1] = 0;
     v->names = (const char (*)[MUSTANG_NAME_LEN])s->names;
     memset(v->name, 0, sizeof(v->name));
     if (s->names && v->preset < MUSTANG_PRESETS) memcpy(v->name, s->names[v->preset], MUSTANG_NAME_LEN);

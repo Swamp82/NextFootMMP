@@ -18,7 +18,7 @@ always says what the controls do on that screen.
 ### Start
 
 1. Close Fender Tone everywhere. The amp accepts one Bluetooth connection.
-2. Turn on the amp, then the pedal. After a two-second welcome screen the preset number and name appear.
+2. Turn on the amp, then the pedal. After a welcome screen of about three and a half seconds the preset number and name appear.
 
 ### Playing
 
@@ -39,6 +39,7 @@ These work on all three screens:
 | A+B / C+D together | previous / next preset |
 | B+C together | solo boost on / off |
 | Hold A+B together | About: version, origin and where to get updates |
+| Hold C+D together | Bluetooth: next amp, lock to one amp, on/off |
 | Knob 1 | browse presets |
 | Knob 2 / 3 | gain / volume |
 | Knob 4 | the amp's EQ: 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost |
@@ -61,6 +62,22 @@ These work on all three screens:
 
 Shows the installed version, where the firmware comes from and the address for updates. It also works before the amp is
 connected. Any switch, or EDIT, closes it. The welcome screen shows the version too.
+
+### Bluetooth (hold C+D together)
+
+![Bluetooth page: amp 3FA2, locked](site/screen-bluetooth.png)
+
+It also opens before an amp is connected. The four characters after AMP are a short code to tell amps apart, not the
+address other devices show.
+
+| Switch | Does |
+| --- | --- |
+| A | NEXT AMP: disconnects and gives any other Mustang Micro Plus about 8 seconds to answer first. With the lock on, FIND AGAIN reconnects to the locked amp |
+| B | LOCK: only connect to this amp, for rehearsals and shops with several. Saved in the pedal. Press again to allow any amp |
+| C | Bluetooth on or off. Saved too |
+| D, or EDIT | back |
+
+If the pedal no longer finds a locked amp, turn the lock off here. Changing amp drops unsaved sound changes.
 
 ### Solo boost (B+C together)
 
