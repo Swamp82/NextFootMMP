@@ -26,13 +26,14 @@ static void save(const char *file)
     }
     fclose(f);
 }
+static uint8_t boost;
 static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t layout, uint8_t preset, uint8_t pending,
                  uint8_t known, uint8_t on, uint8_t previous, const char *name)
 {
     mustang_view_t v;
     mustang_drawn_t fresh; static u16 kept[320 * 176];
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
-    v.swapped = swapped; v.leaving = leaving; v.exp = pedal; v.pedal = has; v.pedal_here = here; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
+    v.boost = boost; v.boost_by = 40; v.swapped = swapped; v.leaving = leaving; v.exp = pedal; v.pedal = has; v.pedal_here = here; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
     v.dial = dial; v.dial_known = layout == 3 || layout == 10 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
     v.tap_at = tap_at; if (layout == 2) { memcpy(v.dials, beats, sizeof(beats)); v.mod_ms = 1000; v.hall_ms = 800; }
@@ -119,7 +120,12 @@ int main(void)
       sm = 0; tone_known = known; tone_none = none; memcpy(tones, kept, 8); show("986g-back.ppm", &d, 2, 8, 41, 0, 15, 15, 0, "SURF    TWANG   "); }
     show("987-tone.ppm", &d, 2, 3, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     leaving = 1; show("9871-leaving.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
-    leaving = 0; show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    leaving = 0; boost = 1; dial = 9; show("9881-boost.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    dial = 0; show("9882-boosted.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    show("9883-tap.ppm", &d, 2, 2, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    boost = 0; dial = 10; show("9884-off.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    dial = 11; show("9885-max.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   "); dial = 0;
+    show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);
     return bad || outside;
 }

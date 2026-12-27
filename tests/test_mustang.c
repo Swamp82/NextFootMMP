@@ -272,6 +272,48 @@ static void expression(void)
     memset(&s, 0, sizeof(s));
 }
 
+static void boost(void)
+{
+    mustang_view_t v;
+    int i;
+    memset(&s, 0, sizeof(s)); start(8000); s.names = names; memcpy(names[4], "BOOST           ", MUSTANG_NAME_LEN);
+    CHECK(!mustang_boost(&s)); /* volume not known yet */
+    amp_slot(4); CHECK(!mustang_boost(&s)); pump(600); amp_dial(1, -20.0f, 1);
+    mustang_view(&s, &v); CHECK(!v.boost && v.boost_by == 40);
+    CHECK(mustang_boost(&s) == 1); CHECK(volume_sent(200) == -160); CHECK(volume_sent(2000) == 1); /* once */
+    amp_dial(1, -16.0f, 1); mustang_view(&s, &v); CHECK(v.boost && v.dials[1] == -200); /* the preset's own stays known */
+    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -200); CHECK(volume_sent(3000) == 1);
+    amp_dial(1, -20.0f, 1); mustang_view(&s, &v); CHECK(!v.boost && v.dials[1] == -200);
+    /* Never above the limit, whatever the preset's volume. */
+    for (i = -400; i <= 0; ++i) {
+        uint8_t did;
+        s.dials[1] = (int16_t)i; s.boost = 0; did = mustang_boost(&s);
+        CHECK(did == (i <= -400 || i >= -100 ? 3 : 1));
+        CHECK(mustang_volume(&s) == (did == 3 ? i : i > -140 ? -100 : i + 40));
+    }
+    s.dials[1] = -120; s.boost = 0; s.dial_pending = 0; mustang_boost(&s); CHECK(volume_sent(200) == -100);
+    mustang_dial(&s, 1, 2); CHECK(volume_sent(200) == -100); /* the knob moves the normal volume underneath */
+    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -110);
+    s.dials[1] = -200; CHECK(mustang_boost(&s) == 1); CHECK(volume_sent(200) == -160);
+    /* A save stores the normal volume, then the boost is back. */
+    mustang_save(&s, now); CHECK(volume_sent(400) == -200); CHECK(s.save_sent); amp_saved(4, "BOOST"); CHECK(volume_sent(200) == -160);
+    /* Mute wins, and gives the boost back. */
+    mustang_quiet(&s, 1); CHECK(!mustang_boost(&s)); CHECK(volume_sent(300) == -400);
+    mustang_quiet(&s, 0); CHECK(volume_sent(300) == -160); amp_tuner(0);
+    /* The volume pedal goes from almost silent to the boosted volume. */
+    mustang_expression(&s, 0); CHECK(volume_sent(200) == -400); mustang_expression(&s, 127); CHECK(volume_sent(200) == -160);
+    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -200); s.exp_used = 0;
+    /* Another preset starts without it, chosen here or on the amp. */
+    mustang_boost(&s); volume_sent(200); mustang_select(&s, 5); CHECK(!mustang_boost(&s)); CHECK(volume_sent(100) == 1);
+    amp_slot(5); pump(300); amp_dial(1, -30.0f, 1); mustang_view(&s, &v); CHECK(!v.boost && v.dials[1] == -300); CHECK(volume_sent(300) == 1);
+    mustang_boost(&s); volume_sent(200); amp_slot(6); CHECK(!s.boost); pump(300); amp_dial(1, -30.0f, 1); CHECK(volume_sent(300) == 1);
+    /* Link lost while boosted: the amp is still loud, so the normal volume is put back. */
+    mustang_boost(&s); CHECK(volume_sent(200) == -260); mustang_reset(&s, now); mustang_reset(&s, now); s.names = names;
+    for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
+    amp_slot(6); pump(300); amp_dial(1, -26.0f, 1); mustang_view(&s, &v); CHECK(!v.boost && v.dials[1] == -300);
+    CHECK(volume_sent(300) == -300); CHECK(volume_sent(3000) == 1);
+    memset(&s, 0, sizeof(s));
+}
 static void quiet(void)
 {
     mustang_view_t v;
@@ -1141,7 +1183,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); expression(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
+    dials(); tone(); favorites(); expression(); boost(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
     eq_knob();
     tempo(); tempos(); pedal();
     printf("%d checks, %d failed\n", checks, failed);

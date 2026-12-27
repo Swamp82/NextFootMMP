@@ -118,6 +118,16 @@ static void mv_dial(const mustang_view_t *v, char line[2][9])
     static const char *const eqs[MUSTANG_EQS] = {"FLAT    ", "BRIGHT-1", "BRIGHT-2", "LOW -1  ", "LOW -2  ",
                                                  "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
     uint8_t i = (uint8_t)(v->dial - 1), n, k;
+    if (i > 7) { /* solo boost: 9 on, 10 off, 11 no room */
+        mv_split(i == 8 ? "BOOST ON" : i == 9 ? "BOOST   OFF" : "ALREADY AT MAX", line);
+        if (i == 8) {
+            memcpy(line[1], "+       ", 9);
+            n = mv_tenths(line[1] + 1, v->boost_by);
+            memcpy(line[1] + 1 + n, " dB", 3);
+            for (k = (uint8_t)(n + 4); k < 8; ++k) line[1][k] = ' ';
+        }
+        return;
+    }
     if (i > 3) { /* what holding a switch did: 5 assigned, 6 volume, 7 not allowed, 8 not stored */
         mv_split(i == 4 ? "PEDAL   SET" : i == 5 ? "PEDAL:  VOLUME" : i == 6 ? "NOT FOR PEDAL" : "NOT     SAVED", line);
         return;
@@ -419,6 +429,12 @@ static void mv_settings_title(const mustang_view_t *v)
     MV_TEXT(8, 5, text, 18, 2, mv_colors[0], MV_BLACK);
 }
 
+/* On the screens where B+C works */
+static uint8_t mv_boosted(const mustang_view_t *v)
+{
+    return v->boost && (v->layout < 2 || v->layout == 3 || v->layout == 4);
+}
+
 /* One small line above the tiles: what the controls do here. At most 53 letters. */
 static const char *mv_hint(const mustang_view_t *v)
 {
@@ -437,6 +453,7 @@ static const char *mv_hint(const mustang_view_t *v)
     };
     if (v->link != MUSTANG_LINK_READY || v->layout > 10) return hints[6];
     if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
+    if (mv_boosted(v)) return "SOLO BOOST IS ON    B+C TOGETHER: NORMAL VOLUME";
     return v->layout == 9 && !v->swapped ? "NOTHING NEW TO SAVE" : hints[v->layout];
 }
 
@@ -483,7 +500,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     if (link || quiet) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
     if (all || mv_hint(&d->v) != mv_hint(v)) {
         MV_FILL(0, MV_HINT_Y, 320, 7, MV_BLACK);
-        if (*mv_hint(v)) mv_center(0, 320, MV_HINT_Y, mv_hint(v), 1, MV_HINT_INK, MV_BLACK);
+        if (*mv_hint(v)) mv_center(0, 320, MV_HINT_Y, mv_hint(v), 1, mv_boosted(v) && !v->leaving ? mv_colors[0] : MV_HINT_INK, MV_BLACK);
     }
     if (v->link != MUSTANG_LINK_READY) {
         if (link && v->link == MUSTANG_LINK_BT_OFF) {

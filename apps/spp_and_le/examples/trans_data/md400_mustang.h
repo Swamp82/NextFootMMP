@@ -47,6 +47,7 @@
 #define MUSTANG_DIAL_GAP_MS   50   /* between changes while a knob turns */
 #define MUSTANG_DIAL_CHECK_MS 400  /* then read back what the amp kept */
 #define MUSTANG_VOLUME_MAX    (-100) /* -10.0 dB: these are headphones */
+#define MUSTANG_BOOST         40     /* 4.0 dB louder for a solo, up to that limit */
 #define MUSTANG_MUTED         (-400) /* -40.0 dB, the lowest volume */
 /* ModalContext values. Their neighbors start restores and factory resets: send no others. */
 #define MUSTANG_TUNER_ENABLE  6
@@ -171,6 +172,8 @@ typedef struct {
     uint8_t set_page;
     uint8_t save;            /* 1 saving to the amp, 2 saved, 3 not saved */
     uint8_t quiet;           /* tuner and mute asked for */
+    uint8_t boost;           /* the solo boost is on */
+    uint8_t boost_by;        /* how much louder it is, in tenths of a dB */
     uint8_t muted;           /* the volume is down */
     uint8_t tuner_on;        /* the amp says its tuner is on */
     uint8_t names_rev;       /* changes when a name does */
@@ -220,6 +223,7 @@ typedef struct {
     uint8_t exp_resume;     /* link lost with the volume pedalled down: preset, plus one, or 0 */
     int16_t exp_base;       /* ... and the volume that preset really has */
     int16_t vol_out;        /* what the amp was last told, or said */
+    uint8_t boost;          /* solo boost, until the preset changes */
     uint8_t eq;             /* for every preset; MUSTANG_NONE until reported */
     uint8_t eq_pending;
     uint8_t eq_turned;      /* since the last tick */
@@ -459,7 +463,7 @@ static inline void mustang_reset(mustang_t *s, uint32_t now)
     uint8_t exp = s->exp, used = s->exp_used, back = s->exp_resume;
     int16_t base = s->exp_base;
     uint8_t *pedals = s->pedals;
-    if (used && (s->dial_known & 2)) { back = s->muted ? 0 : (uint8_t)(s->slot + 1); base = s->dials[1]; }
+    if ((used || s->boost || (s->dial_pending & 2)) && (s->dial_known & 2)) { back = s->muted ? 0 : (uint8_t)(s->slot + 1); base = s->dials[1]; }
     memset(s, 0, sizeof(*s));
     s->pedals = pedals;
     s->exp = exp;
@@ -652,7 +656,7 @@ static inline void mustang_select(mustang_t *s, uint8_t slot)
     s->effect_known = 0;
     mustang_models_forget(s);
     s->dial_known = s->dial_pending = s->dial_check = 0;
-    s->muted = 0; /* a preset brings its own volume */
+    s->muted = s->boost = 0; /* a preset brings its own volume */
     s->read_pending = s->read_tries = 0;
     s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
 }
@@ -991,12 +995,33 @@ static inline uint8_t mustang_pedal_assign(mustang_t *s, uint8_t knob)
     return 1;
 }
 
-/* The volume the amp should play: dials[1] with the pedal's toe down, almost silent with its heel down.
- * Never louder than dials[1]. A save needs the preset's real volume in place. */
+/* How much louder a boost makes this preset, in tenths of a dB. Nothing once it is at the limit. */
+static inline uint8_t mustang_boost_by(const mustang_t *s)
+{
+    int room = MUSTANG_VOLUME_MAX - s->dials[1];
+    if (!(s->dial_known & 2) || room <= 0 || s->dials[1] <= MUSTANG_MUTED) return 0;
+    return (uint8_t)(room < MUSTANG_BOOST ? room : MUSTANG_BOOST);
+}
+
+/* Solo boost on or off. Returns 1 on, 2 off, 3 no room below the limit, 0 not possible now. */
+static inline uint8_t mustang_boost(mustang_t *s)
+{
+    if (s->quiet || s->muted || !(s->dial_known & 2) || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return 0;
+    if (!s->boost && !mustang_boost_by(s)) return 3;
+    s->boost = !s->boost;
+    s->dial_pending |= 2;
+    return s->boost ? 1 : 2;
+}
+
+/* The volume the amp should play: dials[1], or a boost above it, with the pedal's toe down, and almost
+ * silent with its heel down. A save needs the preset's real volume in place. */
 static inline int16_t mustang_volume(const mustang_t *s)
 {
-    if (!s->exp_used || mustang_pedal(s) || s->muted || s->save == 1 || s->dials[1] <= MUSTANG_MUTED) return s->dials[1];
-    return (int16_t)(MUSTANG_MUTED + (int32_t)(s->dials[1] - MUSTANG_MUTED) * s->exp / 127);
+    int16_t top = s->dials[1];
+    if (s->muted || s->save == 1 || top <= MUSTANG_MUTED) return top;
+    if (s->boost) top = (int16_t)(top + mustang_boost_by(s));
+    if (!s->exp_used || mustang_pedal(s)) return top;
+    return (int16_t)(MUSTANG_MUTED + (int32_t)(top - MUSTANG_MUTED) * s->exp / 127);
 }
 
 static inline void mustang_expression(mustang_t *s, uint8_t value)
@@ -1172,7 +1197,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             return mustang_effect_packet(i, on, out);
         }
     }
-    if (s->exp_used && (s->dial_known & 2) && s->vol_out != mustang_volume(s)) s->dial_pending |= 2;
+    if ((s->exp_used || s->boost) && (s->dial_known & 2) && s->vol_out != mustang_volume(s)) s->dial_pending |= 2;
     if (now - s->dial_ms >= MUSTANG_DIAL_GAP_MS) {
         for (i = 0; i < MUSTANG_DIALS; ++i) {
             if (s->dial_pending & (1u << i)) {
@@ -1583,7 +1608,7 @@ static inline void mustang_reply(mustang_t *s)
         mustang_models_forget(s);
         s->dial_known = s->dial_pending = s->dial_check = 0;
         s->reverb_db = 0;
-        s->muted = 0;
+        s->muted = s->boost = 0;
         s->tempo_ask = s->tempo_tries = 0;
         for (i = 1; i < MUSTANG_EFFECTS; ++i) mustang_tap_forget(s, i);
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
@@ -1609,11 +1634,12 @@ static inline void mustang_reply(mustang_t *s)
                 s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
             if (i == 1) {
                 int16_t is = (int16_t)mustang_scaled(number32, 10);
-                if ((s->dial_known & bit) && s->exp_used) return; /* the pedal's volume, not the preset's */
+                if ((s->dial_known & bit) && (s->exp_used || s->boost)) return; /* the pedal's volume or the boost, not the preset's */
                 if (s->exp_resume && s->exp_resume == s->slot + 1 && is == s->vol_out) {
                     s->dial_known |= bit;
                     s->dials[1] = s->exp_base;
                     s->exp_resume = 0;
+                    if (is != s->dials[1]) s->dial_pending |= bit;
                     if (s->quiet) mustang_mute(s);
                     return;
                 }
@@ -1927,6 +1953,8 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->favorite_note = v->favorite_failed = 0;
     v->names_rev = s->names_rev;
     v->quiet = s->quiet;
+    v->boost = s->boost;
+    v->boost_by = mustang_boost_by(s);
     v->muted = s->muted;
     v->tuner_on = s->tuner_on;
     v->names = (const char (*)[MUSTANG_NAME_LEN])s->names;

@@ -147,6 +147,7 @@ void trans_mustang_setting(u8 knob, int clicks);
 void trans_mustang_settings_next(void);
 void trans_mustang_save(void); /* replaces the preset stored in the amp */
 void trans_mustang_quiet(u8 on);
+u8 trans_mustang_boost(u8 toggle); /* as mustang_boost(); 0 only ever turns it off */
 u8 trans_mustang_is_quiet(void);
 void trans_mustang_select(u8 slot);
 void trans_mustang_dial(u8 dial, int clicks);

@@ -7610,6 +7610,7 @@ static void md400_mustang_leave(void)
         return;
     }
     trans_mustang_quiet(0);
+    trans_mustang_boost(0);
     trans_mustang_names(NULL, NULL); /* before the display reuses the buffer */
     memset(md400_pedal_rotate_value, 0, sizeof(md400_pedal_rotate_value));
     md400_mustang_active = 0;
@@ -7884,6 +7885,14 @@ static void md400_mustang_gesture(u8 event, u8 control)
         if (md400_mustang_tone || trans_mustang_is_ready()) {
             md400_mustang_tone++;
             md400_mustang_knob = 0;
+        }
+        return;
+    }
+    if ((control == 0x06) && ((event == MD400_EVENT_COMBO_SHORT) || (event == MD400_EVENT_COMBO_LONG))) {
+        u8 did = trans_mustang_boost(1); /* only one of the two events comes per press */
+        if (did) {
+            md400_mustang_knob_ms = sys_timer_get_ms();
+            md400_mustang_knob = 8 + did;
         }
         return;
     }

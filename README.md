@@ -37,6 +37,7 @@ These work on all three screens:
 | Control | Does |
 | --- | --- |
 | A+B / C+D together | previous / next preset |
+| B+C together | solo boost on / off |
 | Knob 1 | browse presets |
 | Knob 2 / 3 | gain / volume |
 | Knob 4 | the amp's EQ: 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost |
@@ -53,9 +54,21 @@ These work on all three screens:
 - **EQ** applies to every preset, like the amp's own EQ buttons. Other knob changes last until you choose a preset.
 - **General names** (STOMP, MOD, DELAY, REVERB) show until the amp has reported the effects.
 
+### Solo boost (B+C together)
+
+![Solo boost on, 4 dB louder](site/screen-boost.png)
+
+Press B and C at the same moment to play 4 dB louder, and again to go back. The small line above the tiles stays orange
+while it's on.
+
+- It stops at -10 dB, like the volume knob, so a preset close to that gets less, and one already there says ALREADY AT MAX.
+- It ends when you choose another preset. SAVE stores the preset's normal volume, not the boosted one.
+- It works on the effects, presets, favourites and tone knob screens, not while muted, tapping a tempo or editing.
+- If you switch the foot controller off with the boost on, the amp stays louder: choose a preset to get its volume back.
+
 ### Expression pedal
 
-An expression pedal in the EXP jack is a volume pedal until you give it something else to do. Toe down is the volume set by knob 3, never louder, and heel down is
+An expression pedal in the EXP jack is a volume pedal until you give it something else to do. Toe down is the volume set by knob 3, plus the solo boost if it is on, and heel down is
 -40 dB, almost silent. The screen shows PEDAL and its position. It starts working once you move it, and an empty jack
 changes nothing. It also works while tapping a tempo or editing. SAVE stores the preset's own volume, not the pedal's
 position, so the sound goes to full volume for a moment while saving. If you switch the foot controller off with the heel

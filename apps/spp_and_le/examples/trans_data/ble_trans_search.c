@@ -804,6 +804,15 @@ void trans_mustang_quiet(u8 on)
     local_irq_enable();
 }
 
+u8 trans_mustang_boost(u8 toggle)
+{
+    u8 did = 0;
+    local_irq_disable();
+    if (trans_mustang_ready && (toggle || trans_mustang.boost)) did = mustang_boost(&trans_mustang);
+    local_irq_enable();
+    return did;
+}
+
 u8 trans_mustang_is_quiet(void)
 {
     return trans_mustang_ready && trans_mustang.quiet;
