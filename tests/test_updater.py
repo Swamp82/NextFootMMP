@@ -77,6 +77,15 @@ class UpdaterTest(unittest.TestCase):
             self.assertGreaterEqual(min(pedal.touched), nu.BOOT_END)
             self.assertLess(max(pedal.touched), nu.CODE_END)
 
+    def test_reinstall_rewrites_only_the_application(self):
+        pedal, image = Pedal(), make_image(2)
+        self.run_update(pedal, image)
+        before, pedal.touched = bytes(pedal.flash), set()
+        with tempfile.TemporaryDirectory() as folder:
+            nu.program(pedal, image, Path(folder) / "b.bin", progress=lambda *_: None, rewrite=True)
+        self.assertEqual(pedal.touched, set(range(nu.BOOT_END, len(image), nu.SECTOR)))
+        self.assertEqual(bytes(pedal.flash), before)
+
     def test_first_read_failing_is_retried(self):
         def fail(op, n):
             if n <= 3:
@@ -104,6 +113,43 @@ class UpdaterTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "incompatible"):
             self.run_update(pedal, make_image(2))
         self.assertFalse(pedal.touched)
+
+
+class Conversation(unittest.TestCase):
+    def talk(self, changed, answer, start=None, later=None):
+        calls = []
+
+        def update(*_, write, rewrite=False):
+            calls.append((write, rewrite))
+            if write and start:
+                raise start
+            return {"changedSectors": changed}
+        with mock.patch.object(mmp_updater, "load_package", lambda p: ({"version": "v9"}, b"")), \
+                mock.patch.object(mmp_updater, "wait_for_pedal"), \
+                mock.patch.object(mmp_updater, "update", update), \
+                mock.patch.object(mmp_updater, "wait_runtime", side_effect=later), \
+                mock.patch.object(sys, "argv", ["updater"]), \
+                mock.patch("builtins.input", return_value=answer) as asked, \
+                mock.patch("builtins.print") as said:
+            mmp_updater.main()
+        return calls, asked.call_args.args[0], "\n".join(c.args[0] for c in said.call_args_list)
+
+    def test_same_version_asks_before_reinstalling(self):
+        calls, asked, said = self.talk(0, "")
+        self.assertEqual(calls, [(False, False)])
+        self.assertIn("again", asked)
+        self.assertIn("Nothing was written", said)
+        self.assertEqual(self.talk(0, "yes")[0], [(False, False), (True, True)])
+        self.assertEqual(self.talk(5, "yes")[0], [(False, False), (True, False)])
+
+    def test_pedal_that_does_not_restart_is_not_a_failed_install(self):
+        missing = mmp_updater.NotRestarted("x")
+        said = self.talk(5, "yes", start=missing)[2]
+        self.assertIn("Press its power button", said)
+        self.assertIn("Done.", said)
+        said = self.talk(5, "yes", start=missing, later=missing)[2]
+        self.assertIn("installed and verified, but I did not see", said)
+        self.assertNotIn("Done.", said)
 
 
 class Waiting(unittest.TestCase):

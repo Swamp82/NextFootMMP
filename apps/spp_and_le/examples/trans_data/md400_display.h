@@ -107,6 +107,7 @@ u8 md400_display_pixel_capture_request(void);
 /* Mustang Micro Plus screen. The names buffer holds 100 x 16 characters. */
 void md400_display_mustang_set_active(u8 active);
 char *md400_display_mustang_names(void);
+u8 *md400_display_mustang_window(u16 *size);
 
 void md400_display_daw_reset(void);
 void md400_display_daw_set_active(u8 active);

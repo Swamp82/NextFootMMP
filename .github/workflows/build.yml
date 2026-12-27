@@ -43,6 +43,7 @@ jobs:
           python3 tools/nexfoot.py check
           python3 tools/nexfoot.py build --version "mmp-0.1.${{ github.run_number }}" --output dist/firmware.nexfoot --jobs "$(nproc)"
           python3 tools/nexfoot.py inspect dist/firmware.nexfoot
+          python3 tools/ram_report.py "$(find "$NEXFOOT_WORKSPACE" -name sdk.elf | head -1)" | tee dist/ram.json
           cp "$NEXFOOT_WORKSPACE/cache/jl-sdk/cpu/bd19/tools/bd19loader.bin" dist/
       - uses: actions/upload-artifact@v4
         with:
@@ -71,7 +72,7 @@ jobs:
           pip install --quiet pyinstaller==6.*
           pyinstaller --onefile --console --uac-admin --name NextFootMMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
           ./dist/NextFootMMP-Updater.exe data/firmware.nexfoot --check
-          cp dist/firmware.nexfoot out/
+          cp dist/firmware.nexfoot dist/ram.json out/
           python - <<'PY'
           import datetime, hashlib, json, shutil, sys
           sys.path.insert(0, "tools")

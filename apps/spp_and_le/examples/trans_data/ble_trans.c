@@ -7549,7 +7549,11 @@ static void md400_mustang_enter(void)
         md400_daw_enc_prev[i] = (u8)md400_ms32_get_encoder_value(i + 1);
     }
     md400_display_mustang_set_active(1);
-    trans_mustang_names(md400_display_mustang_names());
+    {
+        u16 size;
+        u8 *window = md400_display_mustang_window(&size);
+        trans_mustang_names(md400_display_mustang_names(), window, size);
+    }
     md400_led_sync();
     md400_mustang_link_refresh();
 }
@@ -7567,7 +7571,7 @@ static void md400_mustang_leave(void)
         return;
     }
     trans_mustang_quiet(0);
-    trans_mustang_names(NULL); /* before the display reuses the buffer */
+    trans_mustang_names(NULL, NULL, 0); /* before the display reuses the buffer */
     md400_mustang_active = 0;
     md400_mustang_tap_set(0);
     md400_daw_reset_gestures();

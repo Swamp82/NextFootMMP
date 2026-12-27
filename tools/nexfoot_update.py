@@ -97,8 +97,11 @@ def write_sector(jl, at: int, data: bytes, protected_end: int) -> None:
     raise RuntimeError(f"could not write and verify 0x{at:x}; leave device in recovery and retry") from error
 
 
-def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_end: int = BOOT_END) -> dict:
+def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_end: int = BOOT_END,
+            rewrite: bool = False) -> dict:
     backup, target, changed = prepare_plan(jl, image, protected_end)
+    if rewrite:  # reinstall every application sector, even identical ones
+        changed = list(range(len(target) - SECTOR, protected_end - 1, -SECTOR))
     backup_path.parent.mkdir(parents=True, exist_ok=True)
     with backup_path.open("xb") as stream:
         stream.write(backup)
@@ -122,7 +125,8 @@ def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_en
     return result
 
 
-def update(package_path: Path, manifest: dict, image: bytes, root: Path, *, write: bool) -> dict:
+def update(package_path: Path, manifest: dict, image: bytes, root: Path, *, write: bool,
+           rewrite: bool = False) -> dict:
     from nexfoot_transport import open_loader
     protected_end = WEB_BOOT_END if manifest.get("schema") == WEB_SCHEMA else BOOT_END
     with open_loader(root) as jl:
@@ -130,7 +134,7 @@ def update(package_path: Path, manifest: dict, image: bytes, root: Path, *, writ
             _, _, changed = prepare_plan(jl, image, protected_end)
             return {"dryRun": True, "changedSectors": len(changed), "recoveryCompatible": True}
         backup_path = BACKUPS / f"nexfoot-{time.time_ns()}.bin"
-        result = program(jl, image, backup_path, protected_end=protected_end)
+        result = program(jl, image, backup_path, protected_end=protected_end, rewrite=rewrite)
         (backup_path.with_suffix(".json")).write_text(json.dumps(result, indent=2) + "\n")
         try:
             jl.loader_run_app(1)

@@ -177,6 +177,10 @@ def open_loader(root: Path):
         device.close()
 
 
+class NotRestarted(RuntimeError):
+    """The image was verified, but the application did not appear on USB."""
+
+
 def wait_runtime(timeout: float):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -193,4 +197,4 @@ def wait_runtime(timeout: float):
                 if (device.bus, tuple(device.port_numbers or ())) == _expected_topology:
                     return
         time.sleep(0.25)
-    raise RuntimeError("programming verified, but runtime USB did not return; enter recovery and inspect the build")
+    raise NotRestarted("programming verified, but runtime USB did not return; enter recovery and inspect the build")

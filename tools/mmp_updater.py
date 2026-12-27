@@ -14,7 +14,7 @@ nexfoot_paths.SDK = DATA / "sdk"
 nexfoot_paths.BACKUPS = Path.home() / "Documents" / "Nexfoot backups"
 
 from nexfoot_package import load_package  # noqa: E402
-from nexfoot_transport import open_uboot  # noqa: E402
+from nexfoot_transport import NotRestarted, open_uboot, wait_runtime  # noqa: E402
 from nexfoot_update import update  # noqa: E402
 
 
@@ -52,6 +52,26 @@ def wait_for_pedal():
         time.sleep(1)
 
 
+START_HELP = """
+The firmware is installed and verified, but the pedal has not started yet.
+Press its power button briefly now, with the USB cable still connected.
+Waiting for it to start..."""
+
+
+def install(package, manifest, image, rewrite):
+    """Install, then help the pedal start. Returns whether it was seen running."""
+    try:
+        update(package, manifest, image, DATA, write=True, rewrite=rewrite)
+        return True
+    except NotRestarted:
+        print(START_HELP)
+    try:
+        wait_runtime(timeout=60)
+        return True
+    except NotRestarted:
+        return False
+
+
 def main():
     package = Path(sys.argv[1]) if len(sys.argv) > 1 else DATA / "firmware.nexfoot"
     manifest, image = load_package(package)
@@ -71,17 +91,23 @@ def main():
     wait_for_pedal()
     print("Found it. Checking compatibility (nothing is written yet)...")
     result = update(package, manifest, image, DATA, write=False)
-    if not result["changedSectors"]:
-        print("This firmware is already installed.")
-        return
-    print(f"Compatible. {result['changedSectors']} blocks will be updated.")
+    rewrite = not result["changedSectors"]
+    if rewrite:
+        print(f"{manifest['version']} is already installed, and it is complete.")
+        question = "Type YES to install it again: "
+    else:
+        print(f"Compatible. {result['changedSectors']} blocks will be updated.")
+        question = "Type YES to install: "
     print(f"A full backup is saved first in: {nexfoot_paths.BACKUPS}")
-    if input("Type YES to install: ").strip().upper() != "YES":
+    if input(question).strip().upper() != "YES":
         print("Cancelled. Nothing was written.")
         return
     print("Installing. Do not unplug the pedal.")
-    update(package, manifest, image, DATA, write=True)
-    print("\nDone. The new firmware was verified and the pedal has restarted.")
+    if install(package, manifest, image, rewrite):
+        print("\nDone. The firmware was verified and the pedal has started.")
+    else:
+        print("\nThe firmware is installed and verified, but I did not see the pedal start.")
+        print("Unplug the USB cable and switch the pedal on with a short press.")
     print("Keep the backup private: it holds your presets and Bluetooth keys.")
 
 

@@ -54,7 +54,7 @@
 #define MUSTANG_NAME_LEN      16
 #define MUSTANG_FAVORITES     4
 #define MUSTANG_BODY_MAX      64
-#define MUSTANG_WINDOW        2048 /* unpacked preset text kept to copy from; a power of two */
+#define MUSTANG_WINDOW        2048 /* unpacked preset text to keep, to copy any of it */
 #define MUSTANG_WORD_MAX      32
 #define MUSTANG_MODELS        25
 #define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
@@ -220,7 +220,8 @@ typedef struct {
     uint8_t swap_wait;      /* ... sent, not confirmed */
     uint32_t swap_ms;
     uint32_t models_ms;
-    uint8_t *window;        /* caller's MUSTANG_WINDOW bytes, or 0: no effect names */
+    uint8_t *window;        /* caller's memory to unpack in, or 0: no effect names */
+    uint16_t window_size;   /* MUSTANG_WINDOW finds every name; with less, some stay unknown */
     uint8_t doc_step;       /* 0 tag, 1 length, then LZ4: 2 token, 3 more length, 4 text,
                              * 5 and 6 offset, 7 more length, 8 not understood */
     uint8_t doc_token;
@@ -936,7 +937,7 @@ static inline uint8_t mustang_effect_node(const char *node, uint32_t length)
 /* One letter of the unpacked preset. Only "nodeId":"stomp" and "FenderId":"ACD_..." matter. */
 static inline void mustang_doc_letter(mustang_t *s, uint8_t c)
 {
-    s->window[s->doc_size++ & (MUSTANG_WINDOW - 1)] = c;
+    s->window[s->doc_size++ % s->window_size] = c;
     if (s->doc_quote == 2) { s->doc_quote = 1; c = '?'; }
     else if (s->doc_quote && c == '\\') { s->doc_quote = 2; return; }
     else if (c == '"') {
@@ -959,10 +960,12 @@ static inline void mustang_doc_copy(mustang_t *s)
 {
     uint32_t left = s->doc_count + 4;
     if (!s->doc_offset || s->doc_offset > s->doc_size || left > 4096) { s->doc_step = 8; return; }
-    /* Text from before the window is lost; a name it was part of stays unknown. */
+    /* Text from before the window is lost; a name it was part of stays unknown.
+     * It may also have said which effect comes next, so do not guess. */
+    if (s->doc_offset > s->window_size) s->doc_node = MUSTANG_NONE;
     for (; left; --left)
-        mustang_doc_letter(s, s->doc_offset > MUSTANG_WINDOW ? '?' :
-                           s->window[(s->doc_size - s->doc_offset) & (MUSTANG_WINDOW - 1)]);
+        mustang_doc_letter(s, s->doc_offset > s->window_size ? '?' :
+                           s->window[(s->doc_size - s->doc_offset) % s->window_size]);
     s->doc_step = 2;
 }
 

@@ -358,7 +358,7 @@ static void models(void)
         CHECK(s.sending != MUSTANG_SEND_MODELS); mustang_sent(&s, now); }
     amp_doc(doc_amp, sizeof(doc_amp), 117); mustang_view(&s, &v); CHECK(!v.models[0]);
 
-    start(5000); s.names = names; s.window = guarded + 1; amp_slot(4);
+    start(5000); s.names = names; s.window = guarded + 1; s.window_size = MUSTANG_WINDOW; amp_slot(4);
     CHECK(is_hex(pump(300), "3500060a0422020801"));
     amp_doc(doc_amp, sizeof(doc_amp), 117);
     CHECK(is_model(0, "COMP", "") && is_model(1, "FLANGE", "") && is_model(2, "MOD", "DELAY") && is_model(3, "MOD", "HALL"));
@@ -388,6 +388,34 @@ static void models(void)
     amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", "") && is_model(3, "MOD", "HALL"));
 }
 
+/* The pedal has far less memory than a whole preset: names may stay unknown, never be wrong. */
+static void small_window(void)
+{
+    static uint8_t w[MUSTANG_WINDOW + 2];
+    static const struct { const uint8_t *doc; uint32_t size; } docs[] = {
+        {doc_amp, sizeof(doc_amp)}, {doc_a, sizeof(doc_a)}, {doc_b, sizeof(doc_b)}};
+    mustang_view_t full, v;
+    uint32_t d, size, k, found = 0;
+    for (d = 0; d < 3; ++d) {
+        start(5000); s.names = names; s.window = w + 1; s.window_size = MUSTANG_WINDOW; amp_slot(4);
+        amp_doc(docs[d].doc, docs[d].size, 117); mustang_view(&s, &full);
+        for (size = 16; size < MUSTANG_WINDOW; size += 13) {
+            memset(w, 0xa5, sizeof(w));
+            start(5000); s.names = names; s.window = w + 1; s.window_size = (uint16_t)size; amp_slot(4);
+            amp_doc(docs[d].doc, docs[d].size, 117); mustang_view(&s, &v);
+            CHECK(w[0] == 0xa5 && w[size + 1] == 0xa5);
+            for (k = 0; k < MUSTANG_EFFECTS; ++k) {
+                CHECK(!v.models[k] || v.models[k] == full.models[k] || v.models[k] == MUSTANG_NONE);
+                if (size > 400 && size < 414) {
+                    printf("window %u preset %u effect %u: %s\n", size, d, k, v.models[k] == full.models[k] ? "found" : v.models[k] ? "SAYS EMPTY" : "unknown");
+                    found += v.models[k] == full.models[k];
+                }
+            }
+        }
+    }
+    printf("small window: %u of 12\n", found);
+}
+
 /* Another effect in the same place. */
 static void swaps(void)
 {
@@ -399,7 +427,7 @@ static void swaps(void)
             CHECK(5 + 3 + 4 + strlen(mustang_nodes[i]) + strlen(mustang_models[k - 1].id) <= MUSTANG_PACKET_MAX);
             CHECK(mustang_swap_packet(i, k, out) == out[2] + 3 && out[4] == out[2] - 2 && out[7] == out[4] - 3);
         }
-    start(5000); s.names = names; s.window = window; amp_slot(4);
+    start(5000); s.names = names; s.window = window; s.window_size = MUSTANG_WINDOW; amp_slot(4);
     mustang_swap(&s, 0, 1, now); CHECK(!s.swap_pending); /* not known yet what is there */
     pump(300); amp_doc(doc_amp, sizeof(doc_amp), 117); pump(1000); pump(1000);
     amp_effect(1, 0); amp_rate("mod", "ratehz", 1.0f); amp_dial(5, -20.0f, 1);
@@ -734,7 +762,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); lights(); swaps();
+    dials(); tone(); favorites(); quiet(); models(); small_window(); lights(); swaps();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

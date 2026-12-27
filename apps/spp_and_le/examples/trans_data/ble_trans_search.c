@@ -83,7 +83,12 @@ static att_op_type_e trans_mustang_write_op;
 static volatile u8 trans_mustang_ready;
 static mustang_t trans_mustang;
 static char (*trans_mustang_name_store)[MUSTANG_NAME_LEN];
-static u8 *trans_mustang_window; /* to unpack a preset in; without it the tiles keep their general names */
+/* To unpack a preset in; without it the tiles keep their general names. Never
+ * malloc this: with BLE and USB up only about 19 pages of 128 bytes are free,
+ * and the ROM allocator asserts instead of returning NULL (mmp-0.1.18 to 0.1.20
+ * restarted for ever this way). */
+static u8 *trans_mustang_window;
+static u16 trans_mustang_window_size;
 
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
@@ -535,6 +540,7 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
             mustang_reset(&trans_mustang, sys_timer_get_ms());
             trans_mustang.names = trans_mustang_name_store;
             trans_mustang.window = trans_mustang_window;
+            trans_mustang.window_size = trans_mustang_window_size;
             trans_mustang_ready = 1;
             printf("[MUSTANG] amp ready\r\n");
             break;
@@ -692,23 +698,19 @@ void trans_mustang_midi(const u8 *data, u16 len)
 
 /* Set while the Mustang screen owns the buffer. Restarts the link's startup
  * messages, because one of them asks for the names. */
-void trans_mustang_names(char *names)
+void trans_mustang_names(char *names, u8 *window, u16 window_size)
 {
-    u8 *old = trans_mustang_window;
-    u8 *window = names ? (old ? old : malloc(MUSTANG_WINDOW)) : NULL;
-
     local_irq_disable();
     trans_mustang_window = window;
+    trans_mustang_window_size = window_size;
     trans_mustang_name_store = (char (*)[MUSTANG_NAME_LEN])names;
     if (trans_mustang_ready) {
         mustang_reset(&trans_mustang, sys_timer_get_ms());
     }
     trans_mustang.names = trans_mustang_name_store;
     trans_mustang.window = window;
+    trans_mustang.window_size = window_size;
     local_irq_enable();
-    if (old && !window) {
-        free(old);
-    }
 }
 
 void trans_mustang_view(mustang_view_t *view)
