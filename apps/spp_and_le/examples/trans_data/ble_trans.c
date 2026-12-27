@@ -7879,7 +7879,7 @@ void md400_mustang_view_get(mustang_view_t *view)
         view->link = MUSTANG_LINK_BT_OFF;
     }
     leds = ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) ?
-           (view->on & view->known) : 0;
+           mustang_lit(view) : 0;
     if ((view->link == MUSTANG_LINK_READY) && (view->layout == 4)) {
         u8 i;
         for (i = 0; i < MUSTANG_FAVORITES; i++) {

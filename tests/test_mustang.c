@@ -603,6 +603,18 @@ static void storm(void)
     }
 }
 
+static void lights(void)
+{
+    mustang_view_t v;
+    memset(&v, 0, sizeof(v));
+    v.on = 0x0f; v.known = 0x07;
+    CHECK(mustang_lit(&v) == 0x07);              /* names not read yet */
+    v.models[0] = 1; v.models[1] = MUSTANG_NONE;
+    CHECK(mustang_lit(&v) == 0x05);              /* no mod in this preset */
+    v.models[2] = MUSTANG_NONE; CHECK(mustang_lit(&v) == 0x01);
+    v.on = 0; CHECK(!mustang_lit(&v));
+}
+
 int main(void)
 {
     static const char *const hello[] = {"3500021a00", "3500040a023a00", "3500040a027200",
@@ -696,7 +708,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); storm();
+    dials(); tone(); favorites(); quiet(); models(); storm(); lights();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

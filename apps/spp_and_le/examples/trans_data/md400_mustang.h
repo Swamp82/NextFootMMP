@@ -1161,6 +1161,15 @@ static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t lengt
 
 /* ---- to the display ---- */
 
+/* Switch lights for the effects that are on. Places without an effect stay dark. */
+static inline uint8_t mustang_lit(const mustang_view_t *v)
+{
+    uint8_t i, lit = v->on & v->known;
+    for (i = 0; i < MUSTANG_EFFECTS; ++i)
+        if (v->models[i] == MUSTANG_NONE) lit &= (uint8_t)~(1u << i);
+    return lit;
+}
+
 static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
 {
     v->preset = mustang_shown(s);
