@@ -139,6 +139,7 @@ void trans_mustang_view(mustang_view_t *view);
 void trans_mustang_toggle(u8 effect);
 void trans_mustang_step(int delta);
 void trans_mustang_last(void);
+void trans_mustang_swap(u8 effect, int clicks);
 void trans_mustang_quiet(u8 on);
 u8 trans_mustang_is_quiet(void);
 void trans_mustang_select(u8 slot);

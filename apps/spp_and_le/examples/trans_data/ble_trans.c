@@ -3108,7 +3108,7 @@ static mustang_lights_t md400_mustang_lights;
 static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
-static u8 md400_mustang_tone;     /* knobs 1-4 are bass, middle, treble, reverb level */
+static u8 md400_mustang_tone;     /* knobs 1-4: 1 bass, middle, treble, reverb level; 2 swap the effects */
 static u8 md400_mustang_tapping;  /* every switch taps the tempo */
 static u32 md400_mustang_tap_ms;
 #define MD400_MUSTANG_TAP_SHOW_MS  5000
@@ -7746,7 +7746,7 @@ static void md400_mustang_gesture(u8 event, u8 control)
     }
     if ((event == MD400_EVENT_ENCODER_LONG) && (control == 4)) {
         if (md400_mustang_tone || trans_mustang_is_ready()) {
-            md400_mustang_tone ^= 1;
+            md400_mustang_tone = (md400_mustang_tone + 1) % 3;
             md400_mustang_knob = 0;
         }
         return;
@@ -7805,7 +7805,11 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
     }
     if (md400_mustang_tone && !md400_mustang_tapping) {
         md400_mustang_knob = 0;
-        trans_mustang_dial(MUSTANG_DIAL_TONE + index, delta);
+        if (md400_mustang_tone == 2) {
+            trans_mustang_swap(index, delta);
+        } else {
+            trans_mustang_dial(MUSTANG_DIAL_TONE + index, delta);
+        }
     } else if (encoder == 1) {
         md400_mustang_knob = 0;
         trans_mustang_step(delta);
@@ -7886,7 +7890,7 @@ void md400_mustang_view_get(mustang_view_t *view)
     if ((md400_mustang_editing == 2) && (view->link != MUSTANG_LINK_READY)) {
         md400_mustang_editing = 1; /* the question can't be seen now: ask again later */
     }
-    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? 3 :
+    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 2) ? 8 : 3) :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_editing ? md400_mustang_draft : md400_mustang_favorites,
            sizeof(view->favorites));
@@ -7905,7 +7909,7 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (!md400_bt_user_enable_load()) {
         view->link = MUSTANG_LINK_BT_OFF;
     }
-    if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) {
+    if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3) || (view->layout == 8))) {
         blink = mustang_present(view);
         md400_mustang_blink_on = view->on;
     } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->delay_ms) {
