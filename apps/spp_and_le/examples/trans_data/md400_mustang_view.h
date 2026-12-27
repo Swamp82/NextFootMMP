@@ -12,7 +12,7 @@
 
 #include "md400_version.h"
 
-#define MV_SITE_1 "swamp82.github.io" /* the update page, on two lines */
+#define MV_SITE_1 "swampguitargear.github.io" /* the update page, on two lines */
 #define MV_SITE_2 "/NextFootMMP"
 #define MV_ABOUT  MUSTANG_LAYOUT_ABOUT
 #define MV_BLACK  0x0000
