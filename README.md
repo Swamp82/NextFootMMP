@@ -40,6 +40,7 @@ These work on all three screens:
 | Knob 1 | browse presets |
 | Knob 2 / 3 | gain / volume |
 | Knob 4 | the amp's EQ: 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost |
+| Expression pedal | volume, see below |
 | Hold A | mute |
 | Hold B | edit favourites |
 | Hold C | tap tempo |
@@ -51,6 +52,22 @@ These work on all three screens:
   louder keeps its level.
 - **EQ** applies to every preset, like the amp's own EQ buttons. Other knob changes last until you choose a preset.
 - **General names** (STOMP, MOD, DELAY, REVERB) show until the amp has reported the effects.
+
+### Expression pedal
+
+An expression pedal in the EXP jack is a volume pedal. Toe down is the volume set by knob 3, never louder, and heel down is
+-40 dB, almost silent. The screen shows PEDAL and its position. It starts working once you move it, and an empty jack
+changes nothing. It also works while tapping a tempo or editing. SAVE stores the preset's own volume, not the pedal's
+position, so the sound goes to full volume for a moment while saving. If you switch the foot controller off with the heel
+down, the amp stays quiet: choose a preset to get its volume back.
+
+If the pedal doesn't reach silent or full volume, or works backwards, calibrate it on the normal Nexfoot screens:
+
+1. Put the heel down, hold EDIT for 3 seconds, then press EDIT to open the settings.
+2. Check that knob 3 is set to EXP. SWT is for a footswitch, which Mustang mode ignores.
+3. Turn knob 4 one click to the right. It shows MIN. With the heel still down, turn one more click. It shows MAX.
+4. Put the toe down and turn one more click. It shows OK.
+5. Switch the foot controller off and on.
 
 ### Mute (hold A)
 

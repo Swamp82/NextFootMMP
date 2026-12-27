@@ -215,6 +215,63 @@ static void amp_tuner(uint8_t on)
 }
 /* Tuner with the sound off. Only the exact tuner messages may ever go out: the
  * numbers next to them start a restore or a factory reset. */
+/* What the amp was last told about its volume, in tenths; 1 if nothing was sent. */
+static int volume_sent(uint32_t limit)
+{
+    int last = 1; uint32_t end = now + limit;
+    for (; now != end; now += 2) {
+        uint8_t n = mustang_next(&s, now, out);
+        if (!n) continue;
+        if (s.sending == MUSTANG_SEND_DIAL && s.sending_arg == 1) {
+            uint32_t v = out[n - 4] | (uint32_t)out[n - 3] << 8 | (uint32_t)out[n - 2] << 16 | (uint32_t)out[n - 1] << 24;
+            last = mustang_scaled(v, 10);
+        }
+        if (s.sending == MUSTANG_SEND_SAVE) CHECK(s.vol_out == s.dials[1]); /* never the pedalled volume */
+        mustang_sent(&s, now);
+    }
+    return last;
+}
+static void amp_saved(uint8_t slot, const char *name);
+static void expression(void)
+{
+    mustang_view_t v;
+    int i, high = -400;
+    memset(&s, 0, sizeof(s)); start(8000); s.names = names; memcpy(names[4], "PEDAL           ", MUSTANG_NAME_LEN);
+    amp_slot(4); pump(600); amp_dial(1, -20.0f, 1);
+    CHECK(volume_sent(2000) == 1); /* no pedal: nothing sent */
+    mustang_expression(&s, 127); CHECK(volume_sent(1000) == 1); /* toe down is the preset's volume */
+    mustang_expression(&s, 0); CHECK(volume_sent(200) == -400);
+    amp_dial(1, -40.0f, 1); pump(1000); amp_dial(1, -40.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -200 && v.exp == 0);
+    for (i = 0; i < 128; ++i) { mustang_expression(&s, (uint8_t)i); if (mustang_volume(&s) < high) break; high = mustang_volume(&s); }
+    CHECK(i == 128 && high == -200); /* rises evenly, never above the preset */
+    CHECK(volume_sent(200) == -200); CHECK(volume_sent(3000) == 1); /* settles */
+    /* The knob still moves the toe-down volume. */
+    mustang_expression(&s, 0); volume_sent(200); mustang_dial(&s, 1, 2); CHECK(volume_sent(200) == -400);
+    mustang_expression(&s, 127); CHECK(volume_sent(200) == -190);
+    /* Saving puts the preset's own volume in place first, and the pedal's back afterwards. */
+    mustang_expression(&s, 0); volume_sent(200); mustang_save(&s, now); CHECK(s.save == 1);
+    CHECK(volume_sent(400) == -190); CHECK(s.save_sent); amp_saved(4, "PEDAL"); CHECK(s.save == 2);
+    CHECK(volume_sent(200) == -400);
+    /* The next preset starts where the pedal is. */
+    mustang_select(&s, 5); CHECK(volume_sent(100) == 1); amp_slot(5); pump(300); amp_dial(1, -12.0f, 1);
+    CHECK(volume_sent(200) == -400); mustang_expression(&s, 127); CHECK(volume_sent(200) == -120);
+    /* Mute wins over the pedal, and gives back the pedal's volume. */
+    mustang_expression(&s, 64); i = volume_sent(200); CHECK(i < -120 && i > -400);
+    mustang_quiet(&s, 1); CHECK(volume_sent(200) == -400); mustang_expression(&s, 127); CHECK(volume_sent(500) == 1);
+    mustang_expression(&s, 64); mustang_quiet(&s, 0); CHECK(volume_sent(200) == i); amp_tuner(0);
+    /* Link lost, reset twice: the amp still has the low volume, which isn't the preset's. */
+    mustang_reset(&s, now); mustang_expression(&s, 127); mustang_reset(&s, now); s.names = names;
+    for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
+    amp_slot(5); pump(300); amp_dial(1, (float)s.vol_out / 10.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -120);
+    CHECK(volume_sent(300) == -120);
+    /* ... unless the amp has another volume by then. */
+    mustang_expression(&s, 0); volume_sent(200); mustang_reset(&s, now); s.names = names;
+    for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
+    amp_slot(5); pump(300); amp_dial(1, -30.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -300);
+    CHECK(volume_sent(300) == -400);
+    memset(&s, 0, sizeof(s));
+}
+
 static void quiet(void)
 {
     mustang_view_t v;
@@ -1026,7 +1083,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
+    dials(); tone(); favorites(); expression(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
     eq_knob();
     tempo(); tempos();
     printf("%d checks, %d failed\n", checks, failed);

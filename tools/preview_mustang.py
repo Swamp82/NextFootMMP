@@ -15,7 +15,7 @@ SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
 static uint8_t tone_known = 0x3f, tone_none, db; static int16_t tones[4] = {60, 52, 48, 40};
 static uint8_t models[4]; static uint8_t muted, tuner; static uint8_t favs[4] = {0, 41, 99, 255}, edit = 255, note, failed; static char names[100][16];
-static uint8_t tap_at = 255, tap_div; static int16_t beats[5]; static uint8_t leaving, swapped, sm, sp; static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
+static uint8_t tap_at = 255, tap_div; static int16_t beats[5]; static uint8_t pedal, leaving, swapped, sm, sp; static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
 static void save(const char *file)
 {
     FILE *f = fopen(file, "wb"); int i;
@@ -32,7 +32,7 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     mustang_view_t v;
     mustang_drawn_t fresh; static u16 kept[320 * 176];
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
-    v.swapped = swapped; v.leaving = leaving; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
+    v.swapped = swapped; v.leaving = leaving; v.exp = pedal; v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
     v.dial = dial; v.dial_known = layout == 3 || layout == 10 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
     v.tap_at = tap_at; if (layout == 2) { memcpy(v.dials, beats, sizeof(beats)); v.mod_ms = 1000; v.hall_ms = 800; }
@@ -63,6 +63,8 @@ int main(void)
     dial = 1; show("9-gain.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     dial = 2; show("91-volume.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     dial = 3; show("92-unknown.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    dial = 4; pedal = 95; show("922-pedal.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    pedal = 127; show("923-toe.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  "); pedal = 0; show("924-heel.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  "); dial = 3;
     eq = 5; show("921-eq.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     eq = 3; show("922-eq.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     dial = 0; show("93-name.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");

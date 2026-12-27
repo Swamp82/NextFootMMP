@@ -7864,6 +7864,29 @@ static void md400_mustang_gesture(u8 event, u8 control)
     }
 }
 
+/* The expression pedal is a volume pedal. An empty jack or a pedal nobody touches changes nothing. */
+static void md400_mustang_expression(u8 value)
+{
+    static u8 first = 0xff;
+    static u8 moved;
+
+    if (md400_pedal_mode_load() == MD400_PEDAL_MODE_SWT) {
+        return; /* a footswitch would jump between silent and loud */
+    }
+    if (first == 0xff) {
+        first = value;
+    }
+    if (!moved && (value < first + 8) && (first < value + 8)) {
+        return;
+    }
+    moved = 1;
+    trans_mustang_expression(value);
+    if (!md400_mustang_tone && !md400_mustang_tapping && !md400_mustang_editing) {
+        md400_mustang_knob_ms = sys_timer_get_ms();
+        md400_mustang_knob = 4;
+    }
+}
+
 static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
 {
     u8 index = encoder - 1;
@@ -10344,7 +10367,11 @@ static void md400_pedal_send_value(u8 channel, u8 value, u8 trigger_value)
     u8 out_value;
 
     if (md400_mustang_active) {
-        return; /* an expression pedal has no job here */
+        (void)trigger_value;
+        md400_pedal_seen = 1;
+        md400_pedal_runtime_value = md400_clip7(value);
+        md400_mustang_expression(md400_pedal_runtime_value);
+        return;
     }
     if (md400_daw_active) {
         (void)trigger_value;

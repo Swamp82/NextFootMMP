@@ -119,6 +119,17 @@ static void mv_dial(const mustang_view_t *v, char line[2][9])
                                                  "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
     uint8_t i = (uint8_t)(v->dial - 1), n, k;
     memcpy(line[1], "--      ", 9);
+    if (i == 3) {
+        uint8_t percent = (uint8_t)((v->exp * 100 + 63) / 127);
+        memcpy(line[0], "PEDAL   ", 9);
+        memset(line[1], ' ', 8);
+        n = 0;
+        if (percent >= 100) line[1][n++] = '1';
+        if (percent >= 10) line[1][n++] = (char)('0' + percent / 10 % 10);
+        line[1][n++] = (char)('0' + percent % 10);
+        line[1][n] = '%';
+        return;
+    }
     if (i >= 2) {
         memcpy(line[0], "EQ      ", 9);
         if (v->eq >= MUSTANG_EQS) return;
@@ -453,7 +464,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
     if (link || was != is || tap || quiet || page || (v->layout == 2 && (d->v.delay_ms != v->delay_ms || d->v.mod_ms != v->mod_ms || d->v.hall_ms != v->hall_ms)) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
-        (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq ||
+        (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq || d->v.exp != v->exp ||
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link || quiet) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);

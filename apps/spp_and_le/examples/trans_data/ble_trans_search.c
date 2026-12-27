@@ -766,6 +766,14 @@ void trans_mustang_dial(u8 dial, int clicks)
     local_irq_enable();
 }
 
+/* Kept while there's no link, so it applies as soon as the amp is back. */
+void trans_mustang_expression(u8 value)
+{
+    local_irq_disable();
+    mustang_expression(&trans_mustang, value);
+    local_irq_enable();
+}
+
 void trans_mustang_select(u8 slot)
 {
     local_irq_disable();

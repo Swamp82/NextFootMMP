@@ -162,6 +162,7 @@ typedef struct {
     uint8_t favorite_note;   /* bit per favorite: just stored */
     uint8_t favorite_failed; /* ... but could not be saved */
     uint8_t swapped;         /* an effect or its settings changed and not saved */
+    uint8_t exp;             /* expression pedal, 0 to 127 */
     uint8_t leaving;         /* EDIT is being held to leave for the MIDI screens */
     uint8_t set_model;       /* model whose settings are open, plus one, or 0 */
     uint8_t set_page;
@@ -207,6 +208,11 @@ typedef struct {
     uint8_t tuner_send;     /* MUSTANG_TUNER_x waiting to be sent, or 0 */
     uint8_t resume;         /* link lost while muted: preset to bring back, plus one, or 0 */
     int16_t mute_volume;
+    uint8_t exp;            /* expression pedal: 0 heel to 127 toe */
+    uint8_t exp_used;       /* it has moved since power-on */
+    uint8_t exp_resume;     /* link lost with the volume pedalled down: preset, plus one, or 0 */
+    int16_t exp_base;       /* ... and the volume that preset really has */
+    int16_t vol_out;        /* what the amp was last told, or said */
     uint8_t eq;             /* for every preset; MUSTANG_NONE until reported */
     uint8_t eq_pending;
     uint8_t eq_turned;      /* since the last tick */
@@ -436,8 +442,16 @@ static inline void mustang_reset(mustang_t *s, uint32_t now)
     /* The amp keeps the muted volume when the link drops, so put it right afterwards. */
     uint8_t resume = s->muted ? (uint8_t)(s->slot + 1) : s->resume; /* may be reset twice */
     uint8_t off = s->quiet || s->tuner_send == MUSTANG_TUNER_DISABLE;
-    int16_t volume = s->mute_volume;
+    int16_t volume = s->mute_volume, out = s->vol_out;
+    uint8_t exp = s->exp, used = s->exp_used, back = s->exp_resume;
+    int16_t base = s->exp_base;
+    if (used && (s->dial_known & 2)) { back = s->muted ? 0 : (uint8_t)(s->slot + 1); base = s->dials[1]; }
     memset(s, 0, sizeof(*s));
+    s->exp = exp;
+    s->exp_used = used;
+    s->exp_resume = back;
+    s->exp_base = base;
+    s->vol_out = out;
     s->resume = resume;
     s->mute_volume = volume;
     s->tuner_send = off ? MUSTANG_TUNER_DISABLE : 0;
@@ -909,10 +923,24 @@ static inline uint32_t mustang_dial_unit(const mustang_t *s, uint8_t dial)
     return dial == MUSTANG_DIAL_REVERB && s->reverb_db ? 10 : (uint32_t)mustang_dial_scale[dial];
 }
 
+/* The volume the amp should play: dials[1] with the pedal's toe down, almost silent with its heel down.
+ * Never louder than dials[1]. A save needs the preset's real volume in place. */
+static inline int16_t mustang_volume(const mustang_t *s)
+{
+    if (!s->exp_used || s->muted || s->save == 1 || s->dials[1] <= MUSTANG_MUTED) return s->dials[1];
+    return (int16_t)(MUSTANG_MUTED + (int32_t)(s->dials[1] - MUSTANG_MUTED) * s->exp / 127);
+}
+
+static inline void mustang_expression(mustang_t *s, uint8_t value)
+{
+    s->exp = value > 127 ? 127 : value;
+    s->exp_used = 1;
+}
+
 static inline uint8_t mustang_dial_packet(const mustang_t *s, uint8_t dial, uint8_t *out)
 {
     return mustang_set_packet(mustang_nodes[MUSTANG_EFFECTS + dial], mustang_params[MUSTANG_EFFECTS + dial],
-                              mustang_float(s->dials[dial], mustang_dial_unit(s, dial)), out);
+                              mustang_float(dial == 1 ? mustang_volume(s) : s->dials[dial], mustang_dial_unit(s, dial)), out);
 }
 
 static inline uint8_t mustang_ask_packet(const char *node, const char *what, uint8_t *out)
@@ -1075,12 +1103,14 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             return mustang_effect_packet(i, on, out);
         }
     }
+    if (s->exp_used && (s->dial_known & 2) && s->vol_out != mustang_volume(s)) s->dial_pending |= 2;
     if (now - s->dial_ms >= MUSTANG_DIAL_GAP_MS) {
         for (i = 0; i < MUSTANG_DIALS; ++i) {
             if (s->dial_pending & (1u << i)) {
                 s->sending = MUSTANG_SEND_DIAL;
                 s->sending_arg = i;
                 s->dial_pending &= (uint8_t)~(1u << i); /* a turn from now on sets it again */
+                if (i == 1) s->vol_out = mustang_volume(s);
                 return mustang_dial_packet(s, i, out);
             }
         }
@@ -1106,7 +1136,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     }
     /* After everything that belongs in the preset has gone out. */
     if (s->save == 1 && !s->save_sent && !s->swap_pending && !s->swap_wait && !s->effect_pending &&
-        !s->dial_pending && !s->set_pending && !(s->tap_pending & s->tap_known) && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
+        !s->dial_pending && !s->set_pending && !(s->tap_pending & s->tap_known) && !s->quiet && !s->muted && !s->resume && !s->exp_resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
         s->sending = MUSTANG_SEND_SAVE;
         return mustang_save_packet(s, out);
     }
@@ -1485,6 +1515,19 @@ static inline void mustang_reply(mustang_t *s)
             /* While a knob turns, answers lag behind it; the read afterwards counts. */
             if (((s->dial_pending | s->dial_check) & bit) || s->sending == MUSTANG_SEND_DIAL ||
                 s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+            if (i == 1) {
+                int16_t is = (int16_t)mustang_scaled(number32, 10);
+                if ((s->dial_known & bit) && s->exp_used) return; /* the pedal's volume, not the preset's */
+                if (s->exp_resume && s->exp_resume == s->slot + 1 && is == s->vol_out) {
+                    s->dial_known |= bit;
+                    s->dials[1] = s->exp_base;
+                    s->exp_resume = 0;
+                    if (s->quiet) mustang_mute(s);
+                    return;
+                }
+                s->exp_resume = 0;
+                s->vol_out = is;
+            }
             s->dial_known |= bit;
             if (i == MUSTANG_DIAL_REVERB && number32 >> 31) s->reverb_db = 1; /* only dB goes below 0 */
             s->dials[i] = (int16_t)mustang_scaled(number32, mustang_dial_unit(s, i));
@@ -1773,6 +1816,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->mod_ms = s->mod_ms;
     v->swapped = s->swapped;
     v->leaving = 0;
+    v->exp = s->exp;
     v->set_model = s->set_open ? s->set_model : 0;
     v->set_page = s->set_page;
     if (s->set_open) { /* in place of the tone knobs */
