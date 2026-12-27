@@ -55,7 +55,16 @@
 #define MUSTANG_TAPS          4    /* gaps averaged */
 #define MUSTANG_TAP_MIN_MS    150  /* closer than this is contact bounce */
 #define MUSTANG_TAP_END_MS    2000 /* after a pause the next tap starts afresh */
+#define MUSTANG_DELAY_MIN_MS  30
 #define MUSTANG_DELAY_MAX_MS  1500
+#define MUSTANG_TURN_MIN_MS   100  /* a modulation at 10 Hz */
+#define MUSTANG_TURN_MAX_MS   10000
+#define MUSTANG_TAP_ASKS      (MUSTANG_TIMES + 2) /* the delay's time by each name, the mod's rate, the reverb's */
+#define MUSTANG_TAP_QUIET_MS  800  /* answers may still be about an earlier change */
+#define MUSTANG_TAP_NUDGE_MS  200  /* pressing a knob may turn it a little */
+#define MUSTANG_HALL          25   /* the one reverb with a rate */
+#define MUSTANG_DIVISIONS     10
+#define MUSTANG_QUARTER       4
 #define MUSTANG_HELLO_STEPS   7
 #define MUSTANG_HELLO_GAP_MS  150
 #define MUSTANG_BEAT_MS       250 /* the amp needs one at least every 500 ms */
@@ -140,11 +149,14 @@ typedef struct {
     uint8_t reverb_db;
     int16_t dials[MUSTANG_DIALS]; /* hundredths; volume, and reverb if reverb_db: tenths of a dB */
     uint8_t eq;         /* zero-based, or MUSTANG_NONE */
-    uint8_t tap_lit;    /* tile for the last tap, or MUSTANG_NONE */
-    uint8_t tap_none;   /* this preset has no delay to set */
+    uint8_t tap_at;     /* the effect last tapped or turned, or MUSTANG_NONE */
+    uint8_t tap_lit;    /* tile lit by every other tap, or MUSTANG_NONE */
+    uint8_t tap_none;   /* bit per effect: nothing to set. In layout 2 dials 0 to 3 hold each
+                         * effect's beat in ms, and dial 4 the divisions, 4 bits for each */
     uint16_t delay_ms;  /* 0 until known */
     uint16_t mod_ms;    /* one turn of the modulation; 0 until known */
-    uint32_t beat_ms;   /* time of the last tap */
+    uint16_t hall_ms;   /* one turn of the reverb's modulation; 0 until known */
+    uint32_t beat_ms;   /* time of the last tap for the delay */
     uint8_t favorites[MUSTANG_FAVORITES]; /* zero-based presets, or MUSTANG_NONE */
     uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
     uint8_t favorite_note;   /* bit per favorite: just stored */
@@ -200,15 +212,22 @@ typedef struct {
     uint8_t eq_check;       /* waiting for the amp to report it */
     uint32_t eq_ms;
     uint8_t tap_open;       /* tap tempo is on screen */
-    uint8_t tap_ask;        /* bit per time name: ask whether this delay has it */
-    uint8_t tap_none;       /* asked, and it has none */
+    uint8_t tap_ask;        /* bit per MUSTANG_TAP_ASKS: ask whether the effect has it */
+    uint8_t tap_none;       /* bit per effect: asked, and it has none */
+    uint8_t tap_known;      /* bit per effect: it has a tempo */
+    uint8_t tap_pending;    /* bit per effect: send its tempo */
+    uint8_t tap_at;         /* effect the taps are for, or MUSTANG_NONE */
+    uint8_t tap_div[MUSTANG_EFFECTS];   /* in mustang_divisions */
+    uint16_t tap_beat[MUSTANG_EFFECTS]; /* ms from tap to tap */
+    uint32_t tap_sent_ms;
+    uint32_t beat_ms;       /* the delay's last tap */
     uint8_t tap_time;       /* the name this delay uses, or MUSTANG_NONE */
     uint8_t tap_used;       /* a tap to measure from */
     uint8_t tap_count;      /* gaps held */
     uint8_t tap_lit;
-    uint8_t delay_pending;
-    uint16_t delay_ms;
+    uint16_t delay_ms;      /* what the amp plays: beat times division */
     uint16_t mod_ms;
+    uint16_t hall_ms;
     uint8_t tempo_ask;      /* bit per MUSTANG_TEMPOS: ask the amp */
     uint8_t tempo_tries;
     uint32_t tempo_ms;
@@ -307,6 +326,10 @@ static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay"
 static const char *const mustang_params[MUSTANG_ITEMS] = {"bypass", "bypass", "bypass", "bypass",
                                                           "gain", "volume", "bass", "mid", "treb", "wetlvl"};
 static const char *const mustang_times[MUSTANG_TIMES] = {"delaytime", "dlytime", "time"};
+/* Longest first, in twelfths of a beat. */
+static const struct { const char *name; uint8_t length; } mustang_divisions[MUSTANG_DIVISIONS] = {
+    {"2/1", 96}, {"1/1", 48}, {"1/2", 24}, {"1/4.", 18}, {"1/4", 12}, {"1/8.", 9}, {"1/4T", 8}, {"1/8", 6}, {"1/8T", 4}, {"1/16", 3},
+};
 /* Units per 1.0 as the amp stores it, step per click, and limits. */
 static const int16_t mustang_dial_scale[MUSTANG_DIALS] = {100, 10, 100, 100, 100, 100};
 static const int16_t mustang_dial_step[MUSTANG_DIALS] = {2, 5, 2, 2, 2, 2};
@@ -418,7 +441,8 @@ static inline void mustang_reset(mustang_t *s, uint32_t now)
     s->mute_volume = volume;
     s->tuner_send = off ? MUSTANG_TUNER_DISABLE : 0;
     s->slot = s->wanted = s->selecting = s->previous = MUSTANG_NONE;
-    s->eq = s->tap_time = s->tap_lit = MUSTANG_NONE;
+    s->eq = s->tap_time = s->tap_lit = s->tap_at = MUSTANG_NONE;
+    memset(s->tap_div, MUSTANG_QUARTER, sizeof(s->tap_div));
     s->effect_on = (1u << MUSTANG_EFFECTS) - 1;
     s->last_beat_ms = now;
     s->last_tx_ms = now - MUSTANG_HELLO_GAP_MS;
@@ -689,51 +713,123 @@ static inline void mustang_quiet(mustang_t *s, uint8_t on)
     s->dial_pending |= 2;
 }
 
-/* Tap tempo sets the delay's time, as the amp's own TAP button does. Each delay
- * model names that setting differently, so ask which one this preset has. */
-static inline void mustang_tap_forget(mustang_t *s)
+/* Tap tempo: each effect with a speed or a time has its own. The delay models name
+ * theirs differently, so ask which one this preset has. */
+static inline uint16_t *mustang_period(mustang_t *s, uint8_t effect)
 {
-    s->tap_time = MUSTANG_NONE;
-    s->tap_ask = s->tap_open ? (1u << MUSTANG_TIMES) - 1 : 0;
-    s->tap_none = s->tap_used = s->tap_count = s->delay_pending = 0;
-    s->delay_ms = 0;
+    return effect == 1 ? &s->mod_ms : effect == 2 ? &s->delay_ms : &s->hall_ms;
+}
+
+static inline uint8_t mustang_tap_asks(uint8_t effect)
+{
+    return effect == 1 ? 1u << MUSTANG_TIMES : effect == 2 ? (1u << MUSTANG_TIMES) - 1 :
+           effect == 3 ? 2u << MUSTANG_TIMES : 0;
+}
+
+static inline void mustang_tap_forget(mustang_t *s, uint8_t effect)
+{
+    uint8_t bit = (uint8_t)(1u << effect);
+    if (!effect) return; /* stomps have no tempo */
+    *mustang_period(s, effect) = s->tap_beat[effect] = 0;
+    s->tap_div[effect] = MUSTANG_QUARTER;
+    s->tap_known &= (uint8_t)~bit;
+    s->tap_pending &= (uint8_t)~bit;
+    s->tap_none &= (uint8_t)~bit;
+    if (effect == 2) s->tap_time = MUSTANG_NONE;
+    if (effect == s->tap_at) s->tap_used = s->tap_count = 0;
+    if (s->tap_open) s->tap_ask |= mustang_tap_asks(effect);
 }
 
 static inline void mustang_tap_open(mustang_t *s, uint8_t open)
 {
+    uint8_t i;
     s->tap_open = open;
-    s->tap_used = s->tap_count = 0;
-    s->tap_lit = MUSTANG_NONE;
-    if (!open) s->tap_ask = 0;
-    else if (s->tap_time == MUSTANG_NONE) mustang_tap_forget(s);
+    s->tap_used = s->tap_count = s->tap_ask = 0;
+    s->tap_lit = s->tap_at = MUSTANG_NONE;
+    for (i = 1; open && i < MUSTANG_EFFECTS; ++i) if (!(s->tap_known & (1u << i))) mustang_tap_forget(s, i);
 }
 
-static inline void mustang_tap(mustang_t *s, uint32_t now)
+static inline uint32_t mustang_tap_length(const mustang_t *s, uint8_t effect, uint8_t division)
+{
+    return ((uint32_t)s->tap_beat[effect] * mustang_divisions[division].length + 6) / 12;
+}
+
+static inline uint8_t mustang_tap_fits(uint8_t effect, uint32_t ms)
+{
+    return effect == 2 ? ms >= MUSTANG_DELAY_MIN_MS && ms <= MUSTANG_DELAY_MAX_MS
+                       : ms >= MUSTANG_TURN_MIN_MS && ms <= MUSTANG_TURN_MAX_MS;
+}
+
+/* Work out the period from the beat. If the amp can't do it, take the nearest division it can. */
+static inline void mustang_tap_apply(mustang_t *s, uint8_t effect)
+{
+    uint8_t *division = &s->tap_div[effect];
+    while (*division < MUSTANG_DIVISIONS - 1 && mustang_tap_length(s, effect, *division) > MUSTANG_DELAY_MAX_MS &&
+           !mustang_tap_fits(effect, mustang_tap_length(s, effect, *division))) ++*division;
+    while (*division && !mustang_tap_fits(effect, mustang_tap_length(s, effect, *division))) --*division;
+    *mustang_period(s, effect) = (uint16_t)mustang_tap_length(s, effect, *division);
+    s->tap_pending |= (uint8_t)(1u << effect);
+}
+
+static inline void mustang_tap(mustang_t *s, uint8_t effect, uint32_t now)
 {
     uint32_t gap = now - s->tap_ms, off, sum = 0;
     uint8_t i;
-    if (!s->tap_open || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+    if (!s->tap_open || effect >= MUSTANG_EFFECTS || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+    if (effect != s->tap_at) { s->tap_at = effect; s->tap_used = 0; s->tap_lit = MUSTANG_NONE; }
     if (s->tap_used && gap < MUSTANG_TAP_MIN_MS) return;
-    if (s->tap_none) { s->tap_none = 0; s->tap_ask = (1u << MUSTANG_TIMES) - 1; }
-    s->tap_lit = (uint8_t)((s->tap_lit + 1) & 3);
     s->tap_ms = now;
+    if (!effect) return;
+    if (s->tap_none & (1u << effect)) { s->tap_none &= (uint8_t)~(1u << effect); s->tap_ask |= mustang_tap_asks(effect); s->tap_asked_ms = now; }
+    s->tap_lit = s->tap_lit == effect ? MUSTANG_NONE : effect;
+    if (effect == 2) s->beat_ms = now;
     if (!s->tap_used || gap > MUSTANG_TAP_END_MS) {
         s->tap_used = 1;
         s->tap_count = 0;
         return;
     }
     /* A clearly different gap is a new tempo, not an uneven tap. */
-    off = gap > s->delay_ms ? gap - s->delay_ms : s->delay_ms - gap;
-    if (off * 4 > s->delay_ms) s->tap_count = 0;
+    off = gap > s->tap_beat[effect] ? gap - s->tap_beat[effect] : s->tap_beat[effect] - gap;
+    if (off * 4 > s->tap_beat[effect]) s->tap_count = 0;
     if (s->tap_count == MUSTANG_TAPS) {
         for (i = 1; i < MUSTANG_TAPS; ++i) s->tap_gaps[i - 1] = s->tap_gaps[i];
         s->tap_count--;
     }
     s->tap_gaps[s->tap_count++] = (uint16_t)gap;
     for (i = 0; i < s->tap_count; ++i) sum += s->tap_gaps[i];
-    sum = (sum + s->tap_count / 2) / s->tap_count;
-    s->delay_ms = (uint16_t)(sum > MUSTANG_DELAY_MAX_MS ? MUSTANG_DELAY_MAX_MS : sum);
-    s->delay_pending = s->tap_time != MUSTANG_NONE;
+    s->tap_beat[effect] = (uint16_t)((sum + s->tap_count / 2) / s->tap_count);
+    mustang_tap_apply(s, effect);
+}
+
+/* The knob under an effect: the next longer or shorter division, if the amp can do it. */
+static inline void mustang_tap_turn(mustang_t *s, uint8_t effect, int clicks, uint32_t now)
+{
+    uint8_t to;
+    if (!s->tap_open || effect >= MUSTANG_EFFECTS || !clicks || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE ||
+        (effect == s->tap_at && now - s->tap_ms < MUSTANG_TAP_NUDGE_MS)) return;
+    if (effect != s->tap_at) { s->tap_at = effect; s->tap_used = s->tap_count = 0; s->tap_lit = MUSTANG_NONE; }
+    if (!(s->tap_known & (1u << effect)) || !s->tap_beat[effect]) return;
+    to = s->tap_div[effect];
+    if (clicks > 0 ? to >= MUSTANG_DIVISIONS - 1 : !to) return;
+    to = (uint8_t)(clicks > 0 ? to + 1 : to - 1);
+    if (!mustang_tap_fits(effect, mustang_tap_length(s, effect, to))) return;
+    s->tap_div[effect] = to;
+    mustang_tap_apply(s, effect);
+}
+
+/* The amp reports an effect's period. */
+static inline void mustang_tap_report(mustang_t *s, uint8_t effect, uint16_t ms)
+{
+    uint8_t bit = (uint8_t)(1u << effect), known = s->tap_known & bit;
+    uint16_t *period = mustang_period(s, effect), off = *period > ms ? *period - ms : ms - *period;
+    s->tap_known |= bit;
+    s->tap_none &= (uint8_t)~bit;
+    s->tap_ask &= (uint8_t)~mustang_tap_asks(effect);
+    if ((s->tap_pending & bit) || (s->tap_used && s->tap_at == effect) || s->sending == MUSTANG_SEND_DELAY ||
+        (known && s->tap_sent_ms && s->rx_ms - s->tap_sent_ms < MUSTANG_TAP_QUIET_MS)) return;
+    if (known && off <= (effect == 2 ? 4 : ms / 16)) return; /* as set here, but for rounding */
+    *period = s->tap_beat[effect] = ms;
+    s->tap_div[effect] = MUSTANG_QUARTER;
 }
 
 /* ---- MIDI in ---- */
@@ -877,14 +973,14 @@ static inline void mustang_swapped(mustang_t *s, uint8_t effect)
         s->read_pending |= (uint16_t)(1u << (MUSTANG_EFFECTS + MUSTANG_DIAL_REVERB));
         s->read_tries = 0;
     }
-    if (effect == 1) s->mod_ms = 0;
-    if (effect == 2) mustang_tap_forget(s);
+    mustang_tap_forget(s, effect);
     if (effect == 1 || effect == 2) s->tempo_ask = s->tempo_tries = 0;
 }
 
 static inline uint8_t mustang_tempo_packet(uint8_t i, uint8_t *out)
 {
-    return i < MUSTANG_TIMES ? mustang_ask_packet("delay", mustang_times[i], out) : mustang_ask_packet("mod", "ratehz", out);
+    return i < MUSTANG_TIMES ? mustang_ask_packet("delay", mustang_times[i], out)
+                             : mustang_ask_packet(i == MUSTANG_TIMES ? "mod" : "reverb", "ratehz", out);
 }
 
 /* Next packet due at `now`, or 0. Call mustang_sent() or mustang_failed() after. */
@@ -913,8 +1009,16 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     else if (s->save > 1 && now - s->save_ms >= MUSTANG_SAVE_SHOW_MS) s->save = 0;
     if (s->eq_turned) { s->eq_turned = 0; s->eq_ms = now; }
     if (s->tap_used && now - s->tap_ms > MUSTANG_TAP_END_MS) s->tap_used = s->tap_count = 0;
-    if (s->tap_open && s->tap_time == MUSTANG_NONE && !s->tap_ask && now - s->tap_asked_ms >= MUSTANG_READ_MS)
-        s->tap_none = 1;
+    if (s->tap_open) {
+        for (i = 1; i < MUSTANG_EFFECTS; ++i) {
+            uint8_t bit = (uint8_t)(1u << i), asks = mustang_tap_asks(i), without;
+            if (s->tap_known & bit) continue;
+            without = s->models[i] == MUSTANG_NONE || (i == 3 && s->models[3] && s->models[3] != MUSTANG_HALL);
+            if (without) s->tap_ask &= (uint8_t)~asks;
+            if (without || (!(s->tap_ask & asks) && now - s->tap_asked_ms >= MUSTANG_READ_MS)) s->tap_none |= bit;
+        }
+        s->tap_none |= 1; /* stomps */
+    }
     if (s->hello < MUSTANG_HELLO_STEPS) {
         if (idle < MUSTANG_HELLO_GAP_MS) return 0;
         s->sending = MUSTANG_SEND_HELLO;
@@ -991,22 +1095,25 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
                                       mustang_float(s->set_values[i], (uint32_t)mustang_units[mustang_settings[at - 1].unit].scale), out);
         }
     }
-    if (s->delay_pending) {
+    for (i = 1; i < MUSTANG_EFFECTS && now - s->tap_sent_ms >= MUSTANG_DIAL_GAP_MS; ++i) {
+        if (!(s->tap_pending & s->tap_known & (1u << i))) continue;
         s->sending = MUSTANG_SEND_DELAY;
-        s->delay_pending = 0;
-        return mustang_set_packet("delay", mustang_times[s->tap_time], mustang_float(s->delay_ms, 1000), out);
+        s->sending_arg = i;
+        s->tap_pending &= (uint8_t)~(1u << i);
+        if (i == 2) return mustang_set_packet("delay", mustang_times[s->tap_time], mustang_float(s->delay_ms, 1000), out);
+        return mustang_set_packet(mustang_nodes[i], "ratehz", mustang_float(1000, *mustang_period(s, i)), out);
     }
     /* After everything that belongs in the preset has gone out. */
     if (s->save == 1 && !s->save_sent && !s->swap_pending && !s->swap_wait && !s->effect_pending &&
-        !s->dial_pending && !s->set_pending && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
+        !s->dial_pending && !s->set_pending && !(s->tap_pending & s->tap_known) && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
         s->sending = MUSTANG_SEND_SAVE;
         return mustang_save_packet(s, out);
     }
-    for (i = 0; i < MUSTANG_TIMES; ++i) {
+    for (i = 0; i < MUSTANG_TAP_ASKS; ++i) {
         if (s->tap_ask & (1u << i)) {
             s->sending = MUSTANG_SEND_DELAY_READ;
             s->sending_arg = i;
-            return mustang_ask_packet("delay", mustang_times[i], out);
+            return mustang_tempo_packet(i, out);
         }
     }
     if (s->set_check && !s->set_pending && now - s->set_ms >= MUSTANG_DIAL_CHECK_MS) {
@@ -1111,6 +1218,9 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         s->read_pending &= (uint16_t)~(1u << arg);
         s->read_ms = now;
         break;
+    case MUSTANG_SEND_DELAY:
+        s->tap_sent_ms = now;
+        break;
     case MUSTANG_SEND_DELAY_READ:
         s->tap_ask &= (uint8_t)~(1u << arg);
         s->tap_asked_ms = now;
@@ -1170,7 +1280,7 @@ static inline void mustang_failed(mustang_t *s, uint32_t now)
     else if (s->sending == MUSTANG_SEND_SETTING) s->set_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_EQ) s->eq_pending = 1;
     else if (s->sending == MUSTANG_SEND_SWAP) s->swap_pending |= (uint8_t)(1u << s->sending_arg);
-    else if (s->sending == MUSTANG_SEND_DELAY) s->delay_pending = s->tap_time != MUSTANG_NONE;
+    else if (s->sending == MUSTANG_SEND_DELAY) s->tap_pending |= (uint8_t)(1u << s->sending_arg);
 }
 
 /* ---- from the amp ---- */
@@ -1351,9 +1461,8 @@ static inline void mustang_reply(mustang_t *s)
         s->dial_known = s->dial_pending = s->dial_check = 0;
         s->reverb_db = 0;
         s->muted = 0;
-        s->mod_ms = 0;
         s->tempo_ask = s->tempo_tries = 0;
-        mustang_tap_forget(s);
+        for (i = 1; i < MUSTANG_EFFECTS; ++i) mustang_tap_forget(s, i);
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
         s->read_pending = MUSTANG_ALL;
         s->read_tries = 0;
@@ -1393,18 +1502,15 @@ static inline void mustang_reply(mustang_t *s)
             /* 4 ms steps are the finest that fit; no delay has a time of zero. */
             value = (uint32_t)mustang_scaled(number32, 250) * 4;
             if (!number32 || value > 10000 || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
-            if (s->tap_time == MUSTANG_NONE) {
-                s->tap_time = i;
-                s->tap_ask = s->tap_none = 0;
-                s->delay_pending = s->tap_count > 0; /* tapped before the answer */
-            }
-            if (!s->tap_used && !s->delay_pending && s->sending != MUSTANG_SEND_DELAY) s->delay_ms = (uint16_t)value;
+            s->tap_time = i;
+            mustang_tap_report(s, 2, (uint16_t)value);
             return;
         }
-        if (mustang_equals(p + text[0], size[0], "mod") && mustang_equals(p + text[1], size[1], "ratehz")) {
+        i = mustang_equals(p + text[0], size[0], "mod") ? 1 : mustang_equals(p + text[0], size[0], "reverb") ? 3 : 0;
+        if (i && mustang_equals(p + text[1], size[1], "ratehz")) {
             int rate = mustang_scaled(number32, 100); /* hundredths of a turn per second */
             if (rate < 5 || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
-            s->mod_ms = (uint16_t)(100000 / rate);
+            mustang_tap_report(s, i, (uint16_t)(100000 / rate));
             return;
         }
         if (!mustang_equals(p + text[1], size[1], "bypass")) return;
@@ -1599,13 +1705,13 @@ typedef struct {
 
 /* Call every few ms. known, on: bit per effect. Returns the lights to switch on. */
 static inline uint8_t mustang_lights(mustang_lights_t *l, uint8_t known, uint8_t on, uint16_t mod_ms,
-                                     uint16_t delay_ms, uint32_t beat_ms, uint32_t now)
+                                     uint16_t delay_ms, uint16_t hall_ms, uint32_t beat_ms, uint32_t now)
 {
     uint8_t i, lit = 0;
     on &= known;
     for (i = 0; i < MUSTANG_EFFECTS; ++i) {
         uint8_t bit = (uint8_t)(1u << i);
-        uint32_t period = i == 1 ? mod_ms : i == 2 ? delay_ms : 0, since = i == 2 ? now - beat_ms : now, beat;
+        uint32_t period = i == 1 ? mod_ms : i == 2 ? delay_ms : i == 3 ? hall_ms : 0, since = i == 2 ? now - beat_ms : now, beat;
         if (!(known & bit)) continue;
         if (on & bit) {
             uint32_t dark = period / 2 < MUSTANG_DARK_MS ? period / 2 : MUSTANG_DARK_MS;
@@ -1651,6 +1757,17 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->eq = s->eq;
     v->tap_lit = s->tap_lit;
     v->tap_none = s->tap_none;
+    v->tap_at = s->tap_at;
+    v->hall_ms = s->hall_ms;
+    if (s->tap_open) { /* the knobs' own values aren't on screen now */
+        uint8_t i;
+        v->dials[4] = 0;
+        for (i = 0; i < MUSTANG_EFFECTS; ++i) {
+            v->dials[i] = (int16_t)s->tap_beat[i];
+            v->dials[4] = (int16_t)(v->dials[4] | (i ? s->tap_div[i] << (4 * (i - 1)) : 0));
+        }
+        v->dial_known = s->tap_known;
+    }
     v->delay_ms = s->delay_ms;
     v->mod_ms = s->mod_ms;
     v->swapped = s->swapped;
@@ -1664,7 +1781,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
         memcpy(v->dials + MUSTANG_DIAL_TONE, s->set_values, sizeof(s->set_values));
     }
     v->save = s->save;
-    v->beat_ms = s->tap_ms;
+    v->beat_ms = s->beat_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
     v->favorite_edit = MUSTANG_NONE;
     v->favorite_note = v->favorite_failed = 0;

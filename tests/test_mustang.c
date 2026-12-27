@@ -352,7 +352,7 @@ static void lights(void)
     /* Stomp on, modulation on at 5 Hz, delay off at 500 ms, reverb off. */
     memset(&l, 0, sizeof(l));
     for (t = 10000; t < 20000; t += 2) {
-        is = mustang_lights(&l, 15, 3, 200, 500, 9000, t);
+        is = mustang_lights(&l, 15, 3, 200, 500, 0, 9000, t);
         for (i = 0; i < 4; ++i) { lit[i] += is >> i & 1; flashes[i] += (is & ~was) >> i & 1; }
         was = is;
     }
@@ -360,12 +360,12 @@ static void lights(void)
     CHECK(lit[2] == flashes[2] && flashes[2] >= 19 && flashes[2] <= 20); /* each lasts one call */
     CHECK(lit[3] == flashes[3] && flashes[3] >= 4 && flashes[3] <= 5);
     /* On the beat of the last tap; a slow one still shows it is on; lit at once when switched on. */
-    memset(&l, 0, sizeof(l)); mustang_lights(&l, 4, 4, 0, 500, 9000, 10000);
-    CHECK(mustang_lights(&l, 4, 4, 0, 500, 9000, 11010) == 4 && mustang_lights(&l, 4, 4, 0, 500, 9000, 11300) == 0);
-    mustang_lights(&l, 2, 0, 10000, 0, 0, 29898);
-    CHECK(mustang_lights(&l, 2, 0, 10000, 0, 0, 29900) == 0 && mustang_lights(&l, 2, 2, 10000, 0, 0, 29902) == 2);
-    CHECK(mustang_lights(&l, 2, 2, 10000, 0, 0, 39500) == 2 && mustang_lights(&l, 2, 2, 10000, 0, 0, 39700) == 0);
-    CHECK(mustang_lights(&l, 0, 15, 200, 500, 0, 40000) == 0); /* state not known */
+    memset(&l, 0, sizeof(l)); mustang_lights(&l, 4, 4, 0, 500, 0, 9000, 10000);
+    CHECK(mustang_lights(&l, 4, 4, 0, 500, 0, 9000, 11010) == 4 && mustang_lights(&l, 4, 4, 0, 500, 0, 9000, 11300) == 0);
+    mustang_lights(&l, 2, 0, 10000, 0, 0, 0, 29898);
+    CHECK(mustang_lights(&l, 2, 0, 10000, 0, 0, 0, 29900) == 0 && mustang_lights(&l, 2, 2, 10000, 0, 0, 0, 29902) == 2);
+    CHECK(mustang_lights(&l, 2, 2, 10000, 0, 0, 0, 39500) == 2 && mustang_lights(&l, 2, 2, 10000, 0, 0, 0, 39700) == 0);
+    CHECK(mustang_lights(&l, 0, 15, 200, 500, 0, 0, 40000) == 0); /* state not known */
 }
 
 /* The names of the effects, from the packed preset. */
@@ -699,12 +699,55 @@ static void run(uint32_t ms)
         uint8_t n = mustang_next(&s, now, out);
         if (!n) continue;
         CHECK(n <= MUSTANG_PACKET_MAX && out[2] == n - 3);
-        if (s.sending == MUSTANG_SEND_DELAY_READ) asked++;
+        if (s.sending == MUSTANG_SEND_DELAY_READ && s.sending_arg < MUSTANG_TIMES) asked++;
         if (s.sending == MUSTANG_SEND_DELAY) { delays++; memcpy(&sent_time, out + n - 4, 4); }
         mustang_sent(&s, now);
     }
 }
-static void tap_after(uint32_t ms) { run(ms); mustang_tap(&s, now); }
+static void tap_after(uint32_t ms) { run(ms); mustang_tap(&s, 2, now); }
+static void tempos(void)
+{
+    mustang_view_t v;
+    int i, k;
+    start(4000); s.names = names; amp_slot(4); run(600); mustang_tap_open(&s, 1); run(200);
+    amp_time("mod", "ratehz", 2.0f); amp_time("delay", "time", 0.4f); amp_time("reverb", "ratehz", 1.0f); run(900);
+    mustang_view(&s, &v); CHECK(v.mod_ms == 500 && v.delay_ms == 400 && v.hall_ms == 1000 && v.dial_known == 14 && v.tap_none == 1);
+    CHECK(v.dials[1] == 500 && v.dials[2] == 400 && v.dials[3] == 1000 && v.dials[4] == 0x444);
+    /* Each switch sets its own, and leaves the others alone. */
+    delays = 0; mustang_tap(&s, 1, now); run(600); mustang_tap(&s, 1, now); run(60); CHECK(delays == 1 && sent_time > 1.666f && sent_time < 1.667f);
+    mustang_tap(&s, 2, now); run(300); mustang_tap(&s, 2, now); run(60); CHECK(delays == 2 && sent_time == 0.3f);
+    mustang_tap(&s, 3, now); run(800); mustang_tap(&s, 3, now); run(60); CHECK(delays == 3 && sent_time == 1.25f);
+    mustang_view(&s, &v); CHECK(v.mod_ms == 600 && v.delay_ms == 300 && v.hall_ms == 800 && v.tap_at == 3);
+    /* One tap on each is not a tempo. */
+    run(2500); mustang_tap(&s, 1, now); run(300); mustang_tap(&s, 2, now); run(300); mustang_tap(&s, 1, now); run(300); CHECK(delays == 3);
+    /* Divisions: right is shorter. The beat stays. */
+    run(300); mustang_tap_turn(&s, 2, 1, now); run(100); CHECK(delays == 4 && sent_time == 0.225f); /* dotted eighth */
+    mustang_tap_turn(&s, 2, 5, now); mustang_tap_turn(&s, 2, 1, now); run(100); CHECK(delays == 5 && sent_time == 0.15f);
+    mustang_view(&s, &v); CHECK(v.dials[2] == 300 && v.dials[4] == 0x474 && v.mod_ms == 600);
+    amp_time("delay", "time", 0.15f); mustang_view(&s, &v); CHECK(v.dials[4] == 0x474);
+    run(1000); amp_time("delay", "time", 0.15f); mustang_view(&s, &v); CHECK(v.dials[2] == 300 && v.dials[4] == 0x474); /* the same: nothing new */
+    /* Tapping keeps the division. */
+    mustang_tap(&s, 2, now); run(500); mustang_tap(&s, 2, now); run(60); CHECK(sent_time == 0.25f);
+    mustang_tap_turn(&s, 2, -1, now); CHECK(s.tap_div[2] == 7); /* the press may nudge the knob */
+    /* Never past what the amp can do. */
+    for (i = 1; i < 4; ++i) for (k = -30; k < 30; ++k) {
+        now += 300; mustang_tap_turn(&s, (uint8_t)i, k < 0 ? -1 : 1, now); mustang_view(&s, &v);
+        CHECK(v.delay_ms >= 30 && v.delay_ms <= 1500 && v.mod_ms >= 100 && v.mod_ms <= 10000 && v.hall_ms >= 100 && v.hall_ms <= 10000);
+        CHECK(s.tap_div[i] < MUSTANG_DIVISIONS);
+    }
+    for (i = 150; i <= 2000; ++i) for (k = 0; k < MUSTANG_DIVISIONS; ++k) {
+        uint8_t e = (uint8_t)(1 + (i & 1));
+        s.tap_beat[e] = (uint16_t)i; s.tap_div[e] = (uint8_t)k; mustang_tap_apply(&s, e);
+        if (!mustang_tap_fits(e, *mustang_period(&s, e))) break;
+    }
+    CHECK(i == 2001);
+    /* Stomps have none, and a preset without an effect says so. */
+    run(1000); delays = 0; mustang_tap(&s, 0, now); run(400); mustang_tap(&s, 0, now); run(100); mustang_view(&s, &v); CHECK(!delays && v.tap_at == 0 && (v.tap_none & 1));
+    amp_slot(9); s.models[1] = MUSTANG_NONE; s.models[3] = 24; run(100); mustang_view(&s, &v); CHECK((v.tap_none & 10) == 10 && !(v.tap_none & 4) && !v.mod_ms);
+    delays = 0; mustang_tap(&s, 1, now); run(400); mustang_tap(&s, 1, now); run(400); CHECK(!delays);
+    /* Closed: the knobs' own values are back. */
+    mustang_tap_open(&s, 0); amp_dial(1, -20.0f, 1); mustang_view(&s, &v); CHECK(v.dials[1] == -200);
+}
 static void tempo(void)
 {
     int i;
@@ -716,28 +759,28 @@ static void tempo(void)
     CHECK(i == 2001);
 
     start(4000); s.names = names; amp_slot(4); run(600);
-    mustang_tap(&s, now); run(400); CHECK(!asked && !delays); /* closed */
+    mustang_tap(&s, 2, now); run(400); CHECK(!asked && !delays); /* closed */
     mustang_tap_open(&s, 1); run(200); CHECK(asked == 3);
     amp_time("mod", "time", 0.9f); CHECK(s.tap_time == MUSTANG_NONE);
     amp_time("delay", "dlytime", 0.4f); CHECK(delay_shown() == 400);
-    run(2000); CHECK(!s.tap_none && !delays);
+    run(2000); CHECK(!(s.tap_none & 4) && !delays);
 
     /* 120 BPM, a little uneven, tapped on a 10 ms clock. */
-    mustang_tap(&s, now); run(20); CHECK(!delays && delay_shown() == 400);
+    mustang_tap(&s, 2, now); run(20); CHECK(!delays && delay_shown() == 400);
     tap_after(490); run(40); CHECK(delays == 1 && delay_shown() == 510 && sent_time == 0.51f);
     tap_after(450); tap_after(510); tap_after(490); run(40);
     CHECK(delays == 4 && delay_shown() >= 495 && delay_shown() <= 505);
     amp_time("delay", "dlytime", 0.7f); CHECK(delay_shown() != 700); /* late answer */
-    mustang_tap(&s, now); CHECK(s.tap_lit == 0); /* bounce */
+    mustang_tap(&s, 2, now); CHECK(s.tap_lit == 2); /* bounce */
     /* A new tempo takes over at once. */
     tap_after(260); run(40); CHECK(delay_shown() == 300 && delays == 5);
     /* After a pause nothing changes until the second tap. */
     tap_after(3000); run(40); CHECK(delays == 5 && delay_shown() == 300);
-    tap_after(1860); run(40); CHECK(delays == 6 && delay_shown() == 1500); /* longest */
+    tap_after(1860); run(40); CHECK(delays == 6 && delay_shown() == 1425); /* too long for the amp: a dotted eighth */
     run(2500); amp_time("delay", "dlytime", 0.25f); CHECK(delay_shown() == 252 || delay_shown() == 248); /* its own TAP button */
 
     /* Exact bytes: delay, dlytime, 0.5 s. */
-    mustang_tap(&s, now); run(500); mustang_tap(&s, now);
+    mustang_tap(&s, 2, now); run(500); mustang_tap(&s, 2, now);
     for (i = 0; i < 100; ++i, now += 2) if (mustang_next(&s, now, out)) {
         if (s.sending == MUSTANG_SEND_DELAY) break;
         mustang_sent(&s, now);
@@ -747,17 +790,17 @@ static void tempo(void)
 
     /* Another preset: nothing carries over, and tapping before the answer still counts. */
     asked = delays = 0;
-    mustang_tap(&s, now); amp_slot(7); CHECK(delay_shown() == 0); run(10);
-    mustang_tap(&s, now); tap_after(400); run(200); CHECK(asked == 3 && !delays && delay_shown() == 400);
+    mustang_tap(&s, 2, now); amp_slot(7); CHECK(delay_shown() == 0); run(10);
+    mustang_tap(&s, 2, now); tap_after(400); run(200); CHECK(asked == 3 && !delays && delay_shown() == 400);
     amp_time("delay", "delaytime", 0.8f); run(100); CHECK(delays == 1 && sent_time == 0.4f && delay_shown() == 400);
     /* A preset without a delay says so, and is asked again only by tapping. */
-    asked = 0; amp_slot(8); run(3000); CHECK(asked == 3 && s.tap_none);
-    mustang_tap(&s, now); CHECK(!s.tap_none); run(2500); CHECK(asked == 6 && s.tap_none && delays == 1);
+    asked = 0; amp_slot(8); run(3000); CHECK(asked == 3 && (s.tap_none & 4));
+    mustang_tap(&s, 2, now); CHECK(!(s.tap_none & 4)); run(2500); CHECK(asked == 6 && (s.tap_none & 4) && delays == 1);
     /* Closed: a preset change asks nothing. */
     mustang_tap_open(&s, 0); asked = 0; amp_slot(9); run(1000); CHECK(!asked);
     /* No taps while another preset loads. */
     mustang_tap_open(&s, 1); run(100); amp_time("delay", "time", 0.5f); mustang_step(&s, 1);
-    delays = 0; mustang_tap(&s, now); mustang_tap(&s, now + 400); run(100); CHECK(!delays && !s.tap_used);
+    delays = 0; mustang_tap(&s, 2, now); mustang_tap(&s, 2, now + 400); run(100); CHECK(!delays && !s.tap_used);
 }
 
 static void screen_state(void)
@@ -985,7 +1028,7 @@ int main(void)
     screen_state();
     dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
     eq_knob();
-    tempo();
+    tempo(); tempos();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

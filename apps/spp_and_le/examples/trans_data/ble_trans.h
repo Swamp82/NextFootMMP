@@ -151,7 +151,8 @@ u8 trans_mustang_is_quiet(void);
 void trans_mustang_select(u8 slot);
 void trans_mustang_dial(u8 dial, int clicks);
 void trans_mustang_tap_open(u8 open);
-void trans_mustang_tap(void);
+void trans_mustang_tap(u8 effect);
+void trans_mustang_tap_turn(u8 effect, int clicks);
 /* What the pedal's Mustang screen should show now (ble_trans.c). */
 void md400_mustang_view_get(mustang_view_t *view);
 u8 md400_mustang_mode(void); /* 1 while the pedal only serves the amp */

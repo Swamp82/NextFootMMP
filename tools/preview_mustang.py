@@ -15,7 +15,7 @@ SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
 static uint8_t tone_known = 0x3f, tone_none, db; static int16_t tones[4] = {60, 52, 48, 40};
 static uint8_t models[4]; static uint8_t muted, tuner; static uint8_t favs[4] = {0, 41, 99, 255}, edit = 255, note, failed; static char names[100][16];
-static uint8_t sm, sp; static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
+static uint8_t tap_at = 255, tap_div; static int16_t beats[5]; static uint8_t sm, sp; static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
 static void save(const char *file)
 {
     FILE *f = fopen(file, "wb"); int i;
@@ -35,6 +35,7 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
     v.dial = dial; v.dial_known = layout == 3 || layout == 10 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
+    v.tap_at = tap_at; if (layout == 2) { memcpy(v.dials, beats, sizeof(beats)); v.mod_ms = 1000; v.hall_ms = 800; }
     mustang_view_paint(d, &v, 3, 0);
     /* Updating in place must look the same as a full repaint. */
     memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
@@ -65,10 +66,10 @@ int main(void)
     eq = 5; show("921-eq.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     eq = 3; show("922-eq.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     dial = 0; show("93-name.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
-    show("941-tap.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
-    lit = 0; ms = 500; show("942-tempo.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
-    lit = 1; ms = 1500; show("943-slow.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
-    lit = 2; none = 1; show("944-none.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    none = 1; show("941-tap.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    beats[1] = 500; beats[2] = 500; beats[3] = 800; beats[4] = 0x452; tap_at = 2; lit = 2; ms = 375; show("942-tempo.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    lit = 255; tap_at = 1; beats[1] = 1500; beats[4] = 0x463; show("943-slow.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
+    lit = 255; none = 9; tap_at = 3; show("944-none.ppm", &d, 2, 2, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     show("945-after.ppm", &d, 2, 0, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");
     lit = 0xff; none = 0;
     show("951-tone.ppm", &d, 2, 3, 0, 0, 15, 13, 255, "DRIVEN  DELUXE  ");

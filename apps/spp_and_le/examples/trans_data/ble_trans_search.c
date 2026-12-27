@@ -741,12 +741,21 @@ void trans_mustang_tap_open(u8 open)
     local_irq_enable();
 }
 
-void trans_mustang_tap(void)
+void trans_mustang_tap_turn(u8 effect, int clicks)
 {
     u32 now = sys_timer_get_ms();
 
     local_irq_disable();
-    if (trans_mustang_ready) mustang_tap(&trans_mustang, now);
+    if (trans_mustang_ready) mustang_tap_turn(&trans_mustang, effect, clicks, now);
+    local_irq_enable();
+}
+
+void trans_mustang_tap(u8 effect)
+{
+    u32 now = sys_timer_get_ms();
+
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_tap(&trans_mustang, effect, now);
     local_irq_enable();
 }
 

@@ -143,13 +143,15 @@ static uint8_t mv_count(char *to, uint16_t value)
 
 static void mv_tempo(const mustang_view_t *v, char line[2][9])
 {
-    uint8_t n;
-    if (v->tap_none) { mv_split("NO DELAY HERE", line); return; }
-    if (v->delay_ms < 30) { mv_split("TAP TEMPO", line); return; }
+    uint8_t n, at = v->tap_at;
+    uint16_t beat, period = at == 1 ? v->mod_ms : at == 2 ? v->delay_ms : v->hall_ms;
+    if (at < MUSTANG_EFFECTS && (v->tap_none & (1u << at))) { mv_split("NO TEMPOHERE", line); return; }
+    beat = at < MUSTANG_EFFECTS ? (uint16_t)v->dials[at] : 0;
+    if (beat < 30) { mv_split("TAP TEMPO", line); return; }
     memset(line, ' ', 18);
-    n = mv_count(line[0], (uint16_t)((60000u + v->delay_ms / 2) / v->delay_ms));
+    n = mv_count(line[0], (uint16_t)((60000u + beat / 2) / beat));
     memcpy(line[0] + n, " BPM", 4);
-    n = mv_count(line[1], v->delay_ms);
+    n = mv_count(line[1], period);
     memcpy(line[1] + n, " ms", 3);
     line[0][8] = line[1][8] = 0;
 }
@@ -258,14 +260,22 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
     static const char *const moves[4] = {"PREV", "NEXT", "LAST", "+10"};
     uint16_t x = (uint16_t)(i * 80 + 3), ink, fill;
     const char *state;
-    char number[4];
+    char number[6];
 
     if (v->layout == 2) {
-        uint8_t lit = i == v->tap_lit;
-        fill = lit ? mv_colors[2] : MV_BLACK; ink = lit ? MV_BLACK : v->tap_none ? MV_DARK : MV_WHITE;
+        uint8_t none = (v->tap_none >> i) & 1, lit = !none && i == v->tap_lit;
+        uint16_t beat = (uint16_t)v->dials[i];
+        fill = lit ? mv_colors[i] : MV_BLACK; ink = lit ? MV_BLACK : none ? MV_DARK : MV_WHITE;
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, fill);
-        if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, mv_colors[2]);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 21, "TAP", 2, ink, fill);
+        if (!lit) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, none ? MV_DARK : mv_colors[i]);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 6, effects[i], 1, ink, fill);
+        if (none || beat < 30) {
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 25, none ? "--" : "TAP", 2, ink, fill);
+            return;
+        }
+        number[mv_count(number, (uint16_t)((60000u + beat / 2) / beat))] = 0; /* at most 3 digits: a beat is 60 ms or more */
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 17, number, 2, ink, fill);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 36, mustang_divisions[i ? (v->dials[4] >> (4 * (i - 1))) & 15 : MUSTANG_QUARTER].name, 2, ink, fill);
         return;
     }
     if (v->layout == 3 || v->layout == 10) {
@@ -384,7 +394,8 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout == 10 ? 3 : v->layout >= 8 ? 2 : 0;
     uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 10 ? 3 : d->v.layout >= 8 ? 2 : 0;
     uint8_t page = v->layout == 10 && (d->v.set_model != v->set_model || d->v.set_page != v->set_page);
-    uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && d->v.tap_none != v->tap_none);
+    uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && (d->v.tap_none != v->tap_none || d->v.dial_known != v->dial_known || d->v.tap_at != v->tap_at ||
+                                       memcmp(d->v.dials, v->dials, sizeof(v->dials))));
 
     if (all) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
@@ -408,7 +419,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
-    if (link || was != is || tap || quiet || page || (v->layout == 2 && d->v.delay_ms != v->delay_ms) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
+    if (link || was != is || tap || quiet || page || (v->layout == 2 && (d->v.delay_ms != v->delay_ms || d->v.mod_ms != v->mod_ms || d->v.hall_ms != v->hall_ms)) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
         (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq ||
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);

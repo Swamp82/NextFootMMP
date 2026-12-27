@@ -3102,6 +3102,7 @@ static u8 md400_mustang_leds;
 static u8 md400_mustang_blink;    /* the lights follow the effects: bit per effect to show */
 static u8 md400_mustang_blink_on;
 static u16 md400_mustang_mod_ms;
+static u16 md400_mustang_hall_ms;
 static u16 md400_mustang_delay_ms;
 static u32 md400_mustang_beat_ms;
 static mustang_lights_t md400_mustang_lights;
@@ -3110,7 +3111,7 @@ static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
 static u8 md400_mustang_tone;     /* knobs 1-4: 1 bass, middle, treble, reverb level; 2 swap the effects;
                                    * 3 asking whether to save them */
-static u8 md400_mustang_tapping;  /* every switch taps the tempo */
+static u8 md400_mustang_tapping;  /* each switch taps the tempo of its effect */
 static u32 md400_mustang_tap_ms;
 #define MD400_MUSTANG_TAP_SHOW_MS  5000
 
@@ -7722,10 +7723,10 @@ static void md400_mustang_swap_done(void)
 static void md400_mustang_gesture(u8 event, u8 control)
 {
     if (md400_mustang_tapping) { /* on the way down, for steady timing */
-        if (event == MD400_EVENT_ENCODER_PRESS) {
+        if ((event == MD400_EVENT_ENCODER_PRESS) && (control >= 1) && (control <= MD400_ENCODER_COUNT)) {
             md400_mustang_knob = 0;
             md400_mustang_tap_ms = sys_timer_get_ms();
-            trans_mustang_tap();
+            trans_mustang_tap(control - 1);
         }
         return;
     }
@@ -7851,10 +7852,15 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
         md400_mustang_edit_turn(index, delta);
         return;
     }
-    if ((md400_mustang_tone == 3) && !md400_mustang_tapping) {
+    if (md400_mustang_tapping) {
+        md400_mustang_tap_ms = sys_timer_get_ms(); /* stay open */
+        trans_mustang_tap_turn(index, delta);
         return;
     }
-    if (md400_mustang_tone && !md400_mustang_tapping) {
+    if (md400_mustang_tone == 3) {
+        return;
+    }
+    if (md400_mustang_tone) {
         md400_mustang_knob = 0;
         if ((md400_mustang_tone == 2) && trans_mustang_in_settings()) {
             trans_mustang_setting(index, delta);
@@ -7918,7 +7924,7 @@ static void md400_mustang_lights_tick(void)
         return;
     }
     leds = mustang_lights(&md400_mustang_lights, md400_mustang_blink, md400_mustang_blink_on,
-                          md400_mustang_mod_ms, md400_mustang_delay_ms, md400_mustang_beat_ms,
+                          md400_mustang_mod_ms, md400_mustang_delay_ms, md400_mustang_hall_ms, md400_mustang_beat_ms,
                           sys_timer_get_ms());
     if (leds != md400_mustang_leds) {
         md400_mustang_leds = leds;
@@ -7979,11 +7985,12 @@ void md400_mustang_view_get(mustang_view_t *view)
     if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3) || (view->layout == 8))) {
         blink = mustang_present(view);
         md400_mustang_blink_on = view->on;
-    } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->delay_ms) {
-        blink = BIT(2); /* the tempo being tapped */
-        md400_mustang_blink_on = BIT(2);
+    } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->dial_known) {
+        blink = view->dial_known; /* each at its own tempo */
+        md400_mustang_blink_on = blink;
     }
     md400_mustang_mod_ms = view->mod_ms;
+    md400_mustang_hall_ms = view->hall_ms;
     md400_mustang_delay_ms = view->delay_ms;
     md400_mustang_beat_ms = view->beat_ms;
     if (blink && !md400_mustang_blink) {
