@@ -41,9 +41,8 @@ Knob 4 chooses the amp's own EQ, as its EQ buttons do, so it applies to every pr
 1 flat, 2-3 bright cut, 4-5 low cut, 6-7 bright boost, 8-9 bass boost.
 The effects screen shows the name of each effect in the preset, or its general name (STOMP, MOD, DELAY, REVERB) until
 the amp has reported it.
-On the effects and tone screens each switch light shows its effect. Modulation and delay blink with their own speed,
-bright when on and faint when off. Stomp and reverb have no tempo: steady when on, a faint blink every two seconds
-when off.
+On the effects and tone screens each switch light is on when its effect is on, and dark when it's off or the preset has
+no effect there. In tap tempo the lights blink, each with the tempo of its own effect.
 Tuner and mute turns the volume down to -40 dB and asks the amp to start its own tuner. The amp doesn't report
 the note, so read it on the amp. The one amp tested muted but ignored the tuner request; the pedal then says MUTED. Any switch, or EDIT, brings the volume back.
 While editing favourites, each knob chooses the preset for its own place and loads it, so you hear it; a switch

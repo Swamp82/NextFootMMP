@@ -3099,8 +3099,7 @@ static u8 md400_daw_active;       /* display and controls taken over */
 static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
 static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets, 2 favorites */
 static u8 md400_mustang_leds;
-static u8 md400_mustang_blink;    /* the lights follow the effects: bit per effect to show */
-static u8 md400_mustang_blink_on;
+static u8 md400_mustang_blink;    /* tap tempo: bit per effect that blinks */
 static u16 md400_mustang_mod_ms;
 static u16 md400_mustang_hall_ms;
 static u16 md400_mustang_delay_ms;
@@ -7947,7 +7946,7 @@ static void md400_mustang_lights_tick(void)
     if (!md400_mustang_active || !md400_mustang_blink) {
         return;
     }
-    leds = mustang_lights(&md400_mustang_lights, md400_mustang_blink, md400_mustang_blink_on,
+    leds = mustang_lights(&md400_mustang_lights, md400_mustang_blink, md400_mustang_blink,
                           md400_mustang_mod_ms, md400_mustang_delay_ms, md400_mustang_hall_ms, md400_mustang_beat_ms,
                           sys_timer_get_ms());
     if (leds != md400_mustang_leds) {
@@ -8007,11 +8006,9 @@ void md400_mustang_view_get(mustang_view_t *view)
         view->link = MUSTANG_LINK_BT_OFF;
     }
     if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3) || (view->layout == 8))) {
-        blink = mustang_present(view);
-        md400_mustang_blink_on = view->on;
+        leds = mustang_present(view) & view->on;
     } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->dial_known) {
         blink = view->dial_known; /* each at its own tempo */
-        md400_mustang_blink_on = blink;
     }
     md400_mustang_mod_ms = view->mod_ms;
     md400_mustang_hall_ms = view->hall_ms;
