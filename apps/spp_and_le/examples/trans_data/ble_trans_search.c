@@ -36,6 +36,12 @@
 #include "le_client_demo.h"
 #include "gatt_common/le_gatt_common.h"
 // 修改日期: 2026-02-10, 修改说明: 引入统一连接状态接口(连接后停止分时切换/禁止再开scan&adv)
+/* Before ble_trans.h, which includes md400_mustang.h. */
+#ifdef MUSTANG_LOCK
+#error "md400_mustang.h was included before its locks were defined"
+#endif
+#define MUSTANG_LOCK()   local_irq_disable()
+#define MUSTANG_UNLOCK() local_irq_enable()
 #include "ble_trans.h"
 #include "md400_mustang.h"
 
@@ -83,6 +89,10 @@ static att_op_type_e trans_mustang_write_op;
 static volatile u8 trans_mustang_ready;
 static mustang_t trans_mustang;
 static char (*trans_mustang_name_store)[MUSTANG_NAME_LEN];
+/* To unpack a preset in; without it the tiles keep their general names. Never
+ * malloc this: little heap is left with BLE and USB up, and the ROM allocator
+ * asserts instead of returning NULL. */
+static u8 *trans_mustang_window;
 
 #define TRANS_TEST_READ_SEND            0 //测试发数
 //---------------------------------------------------------------------------
@@ -387,10 +397,8 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
         switch (report_data->packet_type) {
         case GATT_EVENT_NOTIFICATION://notify
             if (trans_mustang_response_handle && report_data->value_handle == trans_mustang_response_handle) {
-                local_irq_disable();
                 mustang_notify(&trans_mustang, report_data->blob, report_data->blob_length,
                                sys_timer_get_ms());
-                local_irq_enable();
                 break;
             }
             if (trans_client_midi_io_handle && report_data->value_handle == trans_client_midi_io_handle) {
@@ -533,6 +541,7 @@ static int trans_client_event_packet_handler(int event, u8 *packet, u16 size, u8
             trans_mustang_request_handle && trans_mustang_response_handle) {
             mustang_reset(&trans_mustang, sys_timer_get_ms());
             trans_mustang.names = trans_mustang_name_store;
+            trans_mustang.window = trans_mustang_window;
             trans_mustang_ready = 1;
             printf("[MUSTANG] amp ready\r\n");
             break;
@@ -690,14 +699,16 @@ void trans_mustang_midi(const u8 *data, u16 len)
 
 /* Set while the Mustang screen owns the buffer. Restarts the link's startup
  * messages, because one of them asks for the names. */
-void trans_mustang_names(char *names)
+void trans_mustang_names(char *names, u8 *window)
 {
     local_irq_disable();
+    trans_mustang_window = window;
     trans_mustang_name_store = (char (*)[MUSTANG_NAME_LEN])names;
     if (trans_mustang_ready) {
         mustang_reset(&trans_mustang, sys_timer_get_ms());
     }
     trans_mustang.names = trans_mustang_name_store;
+    trans_mustang.window = window;
     local_irq_enable();
 }
 
@@ -775,7 +786,7 @@ void trans_mustang_last(void)
 /* Called from the 2 ms TX pump: startup, heartbeat and queued changes. */
 void trans_mustang_tick(void)
 {
-    u8 packet[MUSTANG_PACKET_MAX];
+    static u8 packet[MUSTANG_PACKET_MAX]; /* the systimer stack is small */
     u8 len;
     int ret = GATT_BUFFER_FULL;
     u32 now;

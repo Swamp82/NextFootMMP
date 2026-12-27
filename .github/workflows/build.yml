@@ -1,7 +1,7 @@
 name: Build firmware and update page
 on:
   push:
-    branches: [main]
+    branches: [main, test] # test builds are not published
   pull_request:
   workflow_dispatch:
 permissions:

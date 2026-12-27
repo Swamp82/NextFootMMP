@@ -1,5 +1,11 @@
 /* Host test for md400_mustang.h. MSVC: cl /W4 tests\test_mustang.c */
 #include <stdio.h>
+/* On the pedal other tasks run whenever the lock is free. */
+static int locked, lock_errors;
+static void (*between)(void);
+static void test_unlock(void) { if (--locked) lock_errors++; if (between) between(); }
+#define MUSTANG_LOCK() do { if (locked++) lock_errors++; } while (0)
+#define MUSTANG_UNLOCK() test_unlock()
 #include "../apps/spp_and_le/examples/trans_data/md400_mustang.h"
 
 static int failed, checks;
@@ -268,6 +274,69 @@ static void quiet(void)
     }
 }
 
+static const uint8_t doc_amp[] = {241,6,123,34,110,111,100,101,84,121,112,101,34,58,34,112,114,101,115,101,116,34,44,20,0,40,73,100,18,0,241,13,118,101,114,115,105,111,110,34,58,34,49,46,49,34,44,34,110,117,109,73,110,112,117,116,115,34,58,50,14,0,53,79,117,116,15,0,245,17,105,110,102,111,34,58,123,34,100,105,115,112,108,97,121,78,97,109,101,34,58,34,83,105,109,117,108,97,116,111,114,32,104,0,2,9,0,242,48,95,105,100,34,58,34,53,102,51,99,49,97,53,50,45,55,101,48,98,45,52,99,56,101,45,57,97,52,52,45,50,98,54,100,49,48,101,55,99,51,48,49,34,44,34,97,117,116,104,111,114,34,58,34,34,44,34,115,111,117,114,99,101,63,0,243,14,34,44,34,116,105,109,101,115,116,97,109,112,34,58,48,46,48,44,34,99,114,101,97,116,101,100,95,97,116,17,0,114,112,114,111,100,117,99,116,49,0,241,29,109,117,115,116,97,110,103,45,108,116,120,34,44,34,105,115,95,102,97,99,116,111,114,121,95,100,101,102,97,117,108,116,34,58,102,97,108,115,101,44,34,98,112,109,64,0,242,0,125,44,34,97,117,100,105,111,71,114,97,112,104,34,58,58,1,66,115,34,58,91,10,0,1,48,1,83,115,116,111,109,112,65,1,3,85,1,241,1,100,115,112,85,110,105,116,34,44,34,70,101,110,100,101,114,40,0,244,7,65,67,68,95,67,111,109,112,114,101,115,115,111,114,83,105,109,112,108,101,34,44,44,0,246,5,80,97,114,97,109,101,116,101,114,115,34,58,123,34,98,121,112,97,115,115,143,0,1,15,0,3,93,0,179,80,111,115,116,34,44,34,99,111,109,112,189,1,87,58,49,125,125,44,146,0,63,109,111,100,144,0,20,223,70,108,97,110,103,101,114,84,114,105,97,110,103,143,0,42,243,31,114,97,116,101,104,122,34,58,48,46,53,44,34,100,101,112,116,104,34,58,49,46,48,44,34,108,114,112,104,97,115,101,34,58,48,46,50,44,34,102,100,98,107,108,118,108,14,0,49,119,101,116,13,0,1,41,0,243,12,116,97,112,84,105,109,101,66,80,77,34,58,49,50,48,46,48,44,34,110,111,116,101,68,105,118,105,135,2,74,111,102,102,34,234,0,31,97,122,1,22,143,84,119,105,110,54,53,71,84,114,1,5,243,5,118,111,108,117,109,101,34,58,45,50,53,46,48,44,34,103,97,116,101,80,94,1,211,34,108,111,119,34,44,34,99,97,98,115,105,109,133,1,241,5,54,53,116,119,110,34,44,34,103,97,105,110,34,58,48,46,52,44,34,98,178,1,243,4,48,46,54,44,34,109,105,100,34,58,48,46,56,44,34,116,114,101,98,21,0,67,98,105,97,115,43,0,250,7,115,97,103,34,58,49,44,34,98,114,105,103,104,116,115,119,34,58,116,114,117,101,219,0,95,100,101,108,97,121,199,1,20,67,77,111,100,68,47,0,15,79,2,31,131,114,101,34,44,34,109,105,120,156,0,132,102,101,101,100,98,97,99,107,15,0,113,98,108,111,119,99,117,116,15,3,134,44,34,102,98,104,105,103,104,16,0,97,100,108,121,116,105,109,222,1,102,52,44,34,109,111,100,8,2,17,50,16,0,3,11,2,1,31,0,113,100,108,121,109,111,100,116,36,3,100,48,44,34,112,97,110,46,0,17,49,239,1,53,112,97,110,47,0,2,32,0,8,47,0,15,32,2,33,111,114,101,118,101,114,98,70,1,20,2,172,3,255,3,76,97,114,103,101,77,111,100,117,108,97,116,101,100,72,97,108,108,51,2,5,15,165,3,10,1,86,1,4,224,2,33,45,49,85,2,83,100,101,99,97,121,25,2,65,100,119,101,108,7,3,130,56,44,34,100,105,102,102,117,35,3,97,54,44,34,116,111,110,80,1,21,54,72,3,54,48,46,52,97,3,1,74,0,6,148,1,242,1,52,125,125,93,44,34,99,111,110,110,101,99,116,105,111,110,157,4,84,105,110,112,117,116,176,4,10,214,5,193,105,110,100,101,120,34,58,48,125,44,34,111,192,5,9,39,0,2,59,4,5,36,0,47,125,44,76,0,17,31,49,76,0,16,2,163,4,14,152,0,11,113,0,15,149,0,2,4,98,5,15,151,0,12,9,75,0,15,148,0,4,11,75,0,15,150,0,5,11,39,0,15,152,0,4,2,126,4,15,150,0,12,11,75,0,15,152,0,4,9,75,0,15,150,0,5,9,37,0,15,148,0,4,4,55,4,15,150,0,12,9,75,0,15,148,0,4,11,75,0,15,150,0,5,11,39,0,15,152,0,4,5,138,3,15,153,0,12,11,78,0,15,155,0,4,12,78,0,15,156,0,5,12,40,0,15,157,0,4,3,72,7,15,157,0,14,12,79,0,15,158,0,4,12,79,0,81,49,125,125,93,125,14,5,121,105,102,105,97,98,108,101,115,3,4,242,0,20,112,2,8,176,73,100,34,58,34,109,105,120,34,125,125};
+static const uint8_t doc_a[] = {241,6,123,34,110,111,100,101,84,121,112,101,34,58,34,112,114,101,115,101,116,34,44,20,0,40,73,100,18,0,240,3,105,110,102,111,34,58,123,34,100,105,115,112,108,97,121,78,97,109,49,0,241,4,115,97,121,32,92,34,70,101,110,100,101,114,73,100,92,34,32,92,92,62,0,16,116,29,0,224,34,125,44,34,97,117,100,105,111,71,114,97,112,104,61,0,0,107,0,66,115,34,58,91,117,0,1,97,0,81,115,116,111,109,112,52,0,5,134,0,96,100,115,112,85,110,105,135,0,4,89,0,243,3,34,58,34,65,67,68,95,71,114,101,101,110,98,111,120,34,44,34,36,0,160,80,97,114,97,109,101,116,101,114,115,95,0,247,20,98,121,112,97,115,115,34,58,102,97,108,115,101,44,34,108,101,118,101,108,34,58,48,46,53,44,34,112,34,58,34,34,125,125,44,122,0,63,109,111,100,120,0,16,207,68,85,66,83,95,85,110,107,110,111,119,110,120,0,51,31,97,240,0,22,143,84,119,105,110,54,53,71,84,120,0,51,95,100,101,108,97,121,242,0,16,0,106,1,255,4,66,111,105,108,101,114,80,108,97,116,101,84,97,112,101,76,105,116,101,133,0,51,111,114,101,118,101,114,98,134,0,20,143,78,101,119,84,104,105,110,103,123,0,39,210,93,44,34,99,111,110,110,101,99,116,105,111,110,122,2,80,105,110,112,117,116,46,2,0,141,2,1,131,2,5,246,2,236,105,110,100,101,120,34,58,48,125,44,34,111,117,116,39,0,4,170,2,4,38,0,80,125,125,93,125,125};
+static const uint8_t doc_b[] = {241,6,123,34,110,111,100,101,84,121,112,101,34,58,34,112,114,101,115,101,116,34,44,20,0,40,73,100,18,0,240,3,105,110,102,111,34,58,123,34,100,105,115,112,108,97,121,78,97,109,49,0,241,4,115,97,121,32,92,34,70,101,110,100,101,114,73,100,92,34,32,92,92,62,0,16,116,29,0,255,24,97,104,99,109,106,117,117,104,105,121,98,115,121,114,121,117,100,97,109,108,121,97,112,115,107,112,105,113,108,117,115,100,99,113,114,103,107,98,103,39,0,255,255,255,255,255,255,112,224,34,125,44,34,97,117,100,105,111,71,114,97,112,104,225,6,0,15,7,66,115,34,58,91,25,7,1,5,7,97,114,101,118,101,114,98,217,6,5,43,7,96,100,115,112,85,110,105,44,7,4,254,6,243,3,34,58,34,65,67,68,95,83,112,114,105,110,103,54,53,34,44,34,36,0,160,80,97,114,97,109,101,116,101,114,115,96,0,247,20,98,121,112,97,115,115,34,58,102,97,108,115,101,44,34,108,101,118,101,108,34,58,48,46,53,44,34,112,34,58,34,34,125,125,44,123,0,95,100,101,108,97,121,122,0,20,67,77,111,100,68,47,0,15,122,0,48,63,97,109,112,120,0,20,143,74,99,109,56,48,48,71,84,242,0,51,63,109,111,100,120,0,20,255,0,84,114,101,109,111,108,111,72,97,114,109,111,110,105,99,127,0,51,63,115,116,111,249,0,22,127,66,105,103,70,117,122,122,250,0,41,210,93,44,34,99,111,110,110,101,99,116,105,111,110,119,2,80,105,110,112,117,116,42,2,0,138,2,1,128,2,5,151,9,236,105,110,100,101,120,34,58,48,125,44,34,111,117,116,39,0,4,187,0,4,38,0,80,125,125,93,125,125};
+static void amp_doc(const uint8_t *packed, uint32_t size, uint8_t part)
+{
+    static uint8_t b[4096];
+    uint32_t n = 0;
+    b[n++] = 0x0a; b[n++] = (uint8_t)(size | 0x80); b[n++] = (uint8_t)(size >> 7);
+    memcpy(b + n, packed, size);
+    amp_reply(4, b, n + size, part, 0);
+}
+static int is_model(uint8_t effect, const char *top, const char *bottom)
+{
+    mustang_view_t v;
+    mustang_view(&s, &v);
+    return v.models[effect] && v.models[effect] <= MUSTANG_MODELS &&
+           !strcmp(mustang_models[v.models[effect] - 1].top, top) &&
+           !strcmp(mustang_models[v.models[effect] - 1].bottom, bottom);
+}
+/* The names of the effects, from the packed preset. */
+static void models(void)
+{
+    static uint8_t guarded[MUSTANG_WINDOW + 2], junk[sizeof(doc_b)];
+    static const uint8_t swap[] = {0x0a, 3, 'm', 'o', 'd', 0x12, 14, 'A', 'C', 'D', '_', 'C', 'h', 'o', 'r', 'u', 's', 'S', 'i', 'n', 'e'};
+    mustang_view_t v;
+    uint32_t i, k, seed = 1;
+    int asked = 0;
+    guarded[0] = guarded[MUSTANG_WINDOW + 1] = 0xa5;
+    start(5000); s.names = names; amp_slot(4);
+    for (i = 0; i < 2000; ++i, now += 2) if (mustang_next(&s, now, out)) { /* no room to unpack: not asked */
+        CHECK(s.sending != MUSTANG_SEND_MODELS); mustang_sent(&s, now); }
+    amp_doc(doc_amp, sizeof(doc_amp), 117); mustang_view(&s, &v); CHECK(!v.models[0]);
+
+    start(5000); s.names = names; s.window = guarded + 1; amp_slot(4);
+    CHECK(is_hex(pump(300), "3500060a0422020801"));
+    amp_doc(doc_amp, sizeof(doc_amp), 117);
+    CHECK(is_model(0, "COMP", "") && is_model(1, "FLANGE", "") && is_model(2, "MOD", "DELAY") && is_model(3, "MOD", "HALL"));
+    CHECK(pump(3000) == 0); /* and not asked again */
+    amp_doc(doc_a, sizeof(doc_a), 1); mustang_view(&s, &v);
+    CHECK(is_model(0, "GREEN", "BOX") && v.models[1] == MUSTANG_NONE && is_model(2, "TAPE", "DELAY") && !v.models[3]);
+    amp_doc(doc_b, sizeof(doc_b), 250); /* longer than the window */
+    CHECK(is_model(0, "BIG", "FUZZ") && is_model(1, "HARM", "TREM") && is_model(2, "MOD", "DELAY") && is_model(3, "SPRING", ""));
+    amp_reply(15, swap, sizeof(swap), 117, 0); CHECK(is_model(1, "CHORUS", ""));
+
+    /* Another preset: old names go at once, and a late reply for the old one is ignored. */
+    mustang_select(&s, 9); mustang_view(&s, &v); CHECK(!v.models[0] && !v.models[1]);
+    amp_doc(doc_a, sizeof(doc_a), 117); mustang_view(&s, &v); CHECK(!v.models[0]);
+    CHECK(pump(100) == 9); amp_slot(9);
+    for (i = 0; i < 5000; ++i, now += 2) if (mustang_next(&s, now, out)) { /* no answer: a few tries only */
+        asked += s.sending == MUSTANG_SEND_MODELS; mustang_sent(&s, now); }
+    CHECK(asked == MUSTANG_READ_TRIES);
+
+    /* Damaged data never writes outside the window, and the next good preset still works. */
+    for (i = 0; i < 3000; ++i) {
+        uint32_t size = i & 1 ? sizeof(doc_a) : sizeof(doc_b);
+        memcpy(junk, i & 1 ? doc_a : doc_b, size);
+        for (k = 0; k < 4; ++k) { seed = seed * 1103515245u + 12345u; junk[(seed >> 8) % size] = (uint8_t)(seed >> 24); }
+        amp_doc(junk, size - (seed >> 4) % 9, 117);
+    }
+    CHECK(guarded[0] == 0xa5 && guarded[MUSTANG_WINDOW + 1] == 0xa5);
+    amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", "") && is_model(3, "MOD", "HALL"));
+}
+
 static void amp_eq(uint8_t eq)
 {
     uint8_t n = eq ? 4 : 2, b[] = {0x35, 0, 0, 0x12, 0, 0x9a, 1, 0, 8, 1, 0x10, 0};
@@ -479,6 +548,61 @@ static void screen_state(void)
       mustang_notify(&s, cut, sizeof(cut), now); now += 1500; amp_slot(7); CHECK(s.slot == 7); }
 }
 
+/* Another task changes preset, or the link restarts, at any point while a preset arrives. */
+static uint32_t when, passed, last_size, longest;
+static uint8_t what, storm_window[MUSTANG_WINDOW + 2];
+static void interrupt_it(void)
+{
+    if (s.doc_size > last_size && s.doc_size - last_size > longest) longest = s.doc_size - last_size;
+    last_size = s.doc_size;
+    if (passed++ != when) return;
+    if (what == 0) mustang_select(&s, 9);
+    else if (what == 1) { mustang_reset(&s, now); s.names = names; s.window = storm_window + 1; }
+    else { mustang_reset(&s, now); s.names = names; } /* the Mustang screen closed */
+}
+static void storm(void)
+{
+    mustang_view_t v;
+    memset(storm_window, 0xa5, sizeof(storm_window));
+    longest = 0;
+    for (what = 0; what < 3; ++what)
+        for (when = 0; when < 1500; when += 7) {
+            between = 0;
+            start(5000); s.names = names; s.window = storm_window + 1; amp_slot(4);
+            passed = last_size = 0; between = interrupt_it;
+            amp_doc(doc_amp, sizeof(doc_amp), 117);
+            between = 0;
+            mustang_view(&s, &v);
+            if (passed > when) CHECK(!v.models[0] && !v.models[1] && !v.models[2] && !v.models[3] && !s.doc_left);
+            if (what != 2) { /* and the next one still works */
+                now += 2000; start(5000); s.names = names; s.window = storm_window + 1; amp_slot(9);
+                amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", "") && is_model(3, "MOD", "HALL"));
+            }
+        }
+    CHECK(storm_window[0] == 0xa5 && storm_window[MUSTANG_WINDOW + 1] == 0xa5);
+    CHECK(longest && longest <= MUSTANG_COPY_STEP + 1);
+    CHECK(!locked && !lock_errors);
+    printf("at most %u letters unpacked without a pause\n", longest);
+
+    /* Browsing quickly asks for no preset until it pauses. */
+    {
+        int i, reads = 0;
+        start(5000); s.names = names; s.window = storm_window + 1; amp_slot(4); pump(2000);
+        for (i = 0; i < 30; ++i) {
+            uint32_t end = now + 150;
+            mustang_step(&s, 1);
+            for (; now < end; now += 2) if (mustang_next(&s, now, out)) {
+                reads += s.sending == MUSTANG_SEND_MODELS;
+                if (s.sending == MUSTANG_SEND_PRESET) { uint8_t slot = s.sending_arg; mustang_sent(&s, now); amp_slot(slot); }
+                else mustang_sent(&s, now);
+            }
+        }
+        CHECK(!reads);
+        for (i = 0; i < 1000; ++i, now += 2) if (mustang_next(&s, now, out)) { reads += s.sending == MUSTANG_SEND_MODELS; mustang_sent(&s, now); }
+        CHECK(reads >= 1);
+    }
+}
+
 int main(void)
 {
     static const char *const hello[] = {"3500021a00", "3500040a023a00", "3500040a027200",
@@ -572,7 +696,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet();
+    dials(); tone(); favorites(); quiet(); models(); storm();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

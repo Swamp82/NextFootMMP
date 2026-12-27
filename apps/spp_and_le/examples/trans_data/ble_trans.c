@@ -2930,6 +2930,9 @@ static u8 md400_pedal_page;
 static u8 md400_pedal_rotate_value[MD400_PRESET_COUNT]
                                     [MD400_PEDAL_PAGE_COUNT]
                                     [MD400_PEDAL_SLOT_COUNT];
+/* Only the original PEDAL screens use these values, so the Mustang screens
+ * borrow the memory to unpack presets in. */
+typedef char md400_mustang_window_fits[(sizeof(md400_pedal_rotate_value) >= MUSTANG_WINDOW) ? 1 : -1];
 static u8 md400_pedal_edit_slot = 1;
 static u8 md400_pedal_edit_view;
 static u8 md400_pedal_label_position;
@@ -7542,7 +7545,7 @@ static void md400_mustang_enter(void)
         md400_daw_enc_prev[i] = (u8)md400_ms32_get_encoder_value(i + 1);
     }
     md400_display_mustang_set_active(1);
-    trans_mustang_names(md400_display_mustang_names());
+    trans_mustang_names(md400_display_mustang_names(), (u8 *)md400_pedal_rotate_value);
     md400_led_sync();
     md400_mustang_link_refresh();
 }
@@ -7560,7 +7563,8 @@ static void md400_mustang_leave(void)
         return;
     }
     trans_mustang_quiet(0);
-    trans_mustang_names(NULL); /* before the display reuses the buffer */
+    trans_mustang_names(NULL, NULL); /* before the display reuses the buffer */
+    memset(md400_pedal_rotate_value, 0, sizeof(md400_pedal_rotate_value));
     md400_mustang_active = 0;
     md400_mustang_tap_set(0);
     md400_daw_reset_gestures();

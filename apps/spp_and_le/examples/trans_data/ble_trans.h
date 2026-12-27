@@ -133,7 +133,7 @@ int trans_ble_midi_client_send_now(const u8 *data, u16 len);
 u8 trans_mustang_is_ready(void);
 void trans_mustang_midi(const u8 *data, u16 len);
 void trans_mustang_tick(void);
-void trans_mustang_names(char *names); /* 100 x 16 bytes, or NULL */
+void trans_mustang_names(char *names, u8 *window); /* 100 x 16 and MUSTANG_WINDOW bytes, or NULL */
 void trans_mustang_view(mustang_view_t *view);
 void trans_mustang_toggle(u8 effect);
 void trans_mustang_step(int delta);

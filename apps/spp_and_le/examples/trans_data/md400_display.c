@@ -4667,7 +4667,7 @@ static u8 md400_mustang_welcome_tick(void)
 
 static void md400_mustang_tick(void)
 {
-    mustang_view_t view;
+    static mustang_view_t view; /* the systimer stack is small */
 
     md400_mustang_view_get(&view);
     mustang_view_paint(&md400_mustang_drawn, &view,

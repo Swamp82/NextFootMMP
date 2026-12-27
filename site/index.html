@@ -55,11 +55,10 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <p class="lead">See the amp's preset on the pedal. Switch sounds and effects with your feet, with no phone and nothing to set up.</p>
 <div class="get">
 <a class="btn" id="app" href="firmware/NextFootMMP-Updater.exe">Download the Windows updater</a>
-<a id="pkg" href="firmware/firmware.nexfoot">Firmware file only</a>
 </div>
 <p class="dim" id="version" role="status">Checking the latest version…</p>
 </div>
-<figure class="screen"><img src="screen-effects.png" width="320" height="176" alt="The pedal's screen: preset 1, Driven Deluxe, with stomp, delay and reverb on and mod off"></figure>
+<figure class="screen"><img src="screen-effects.png" width="320" height="176" alt="The pedal's screen: preset 42, Surf Twang, with overdrive, tape delay and spring reverb on and phaser off"></figure>
 </div>
 
 <div class="note"><p><strong>Works on a real pedal and amp.</strong> Confirmed on one Nexfoot and one Mustang Micro Plus in December 2026. This is unofficial firmware, so you install it at your own risk.</p></div>
@@ -68,7 +67,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <h2>What the switches do</h2>
 <div class="pair">
 <div>
-<figure class="screen"><img src="screen-effects.png" width="320" height="176" alt="Effects layout with a tile above each footswitch: stomp, mod, delay, reverb"></figure>
+<figure class="screen"><img src="screen-effects.png" width="320" height="176" alt="Effects layout with the name of each effect above its footswitch: overdrive, phaser, tape delay, spring"></figure>
 <h3>Effects</h3>
 <p class="dim">Each switch turns the effect above it on or off. The pedal starts here.</p>
 </div>
@@ -124,6 +123,10 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <li>With the pedal still off, connect the cable to it. Hold the power button for two seconds and let go. The screen should stay dark.</li>
 <li>Give the updater about 10 seconds to find it. If it doesn't, try another port, then another cable. Some cables only charge.</li>
 </ol>
+</details>
+<details>
+<summary>Advanced: the firmware without the updater</summary>
+<p>You don't need this for Windows, because the updater already contains it. <a id="pkg" href="firmware/firmware.nexfoot">firmware.nexfoot</a> is for the command-line tool in the source code.</p>
 </details>
 <p style="margin-top:1.4rem">The updater first saves a full backup in <strong>Documents\Nexfoot backups</strong>. Keep that file private, because it contains your Bluetooth keys.</p>
 <details><summary>If an update stops partway</summary><p>Enter update mode again and rerun the updater. The pedal's recovery mode is never changed. A pedal that shows nothing may already be in update mode. If the updater says the recovery is incompatible, stop there: your pedal needs LIVTRA's own update first.</p></details>

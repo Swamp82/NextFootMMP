@@ -17,6 +17,14 @@
 #include <string.h>
 
 #define MUSTANG_PRESETS       100
+/* Held for each byte received, not for a whole notification: unpacking a preset
+ * takes too long to keep the radio's interrupts waiting. */
+#ifndef MUSTANG_LOCK
+#define MUSTANG_LOCK()
+#define MUSTANG_UNLOCK()
+#endif
+#define MUSTANG_COPY_STEP     16   /* letters copied under one lock */
+#define MUSTANG_MODELS_MS     400  /* read a preset's effects once browsing pauses */
 #define MUSTANG_NONE          0xff
 #define MUSTANG_PACKET_MAX    40
 #define MUSTANG_CC_NEXT       102
@@ -52,6 +60,9 @@
 #define MUSTANG_NAME_LEN      16
 #define MUSTANG_FAVORITES     4
 #define MUSTANG_BODY_MAX      64
+#define MUSTANG_WINDOW        2048 /* unpacked preset text kept to copy from; a power of two */
+#define MUSTANG_WORD_MAX      32
+#define MUSTANG_MODELS        25
 #define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
 #define MUSTANG_READ_TRIES    3
 #define MUSTANG_RX_GAP_MS     1000 /* a reply this late has lost its end */
@@ -80,6 +91,7 @@ enum {
     MUSTANG_SEND_DELAY,
     MUSTANG_SEND_DELAY_READ,
     MUSTANG_SEND_TUNER,
+    MUSTANG_SEND_MODELS,
 };
 
 enum { /* reply parser */
@@ -103,6 +115,7 @@ typedef struct {
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
     uint8_t on;       /* bit per effect */
+    uint8_t models[MUSTANG_EFFECTS]; /* index into mustang_models plus one; 0 unknown, MUSTANG_NONE empty */
     uint8_t previous; /* preset before this one, or MUSTANG_NONE */
     uint8_t dial;       /* knob to show instead of the name: 1 gain, 2 volume, 3 EQ, or 0 */
     uint8_t dial_known;
@@ -191,7 +204,54 @@ typedef struct {
     uint8_t name_index;
     uint8_t names_rev;
     uint8_t rx_body[MUSTANG_BODY_MAX];
+    /* Which effects the preset uses, picked out of the packed preset as it arrives. */
+    uint8_t models[MUSTANG_EFFECTS];
+    uint8_t models_seen;    /* the current preset has been read */
+    uint8_t models_tries;
+    uint32_t models_ms;
+    uint8_t *window;        /* caller's MUSTANG_WINDOW bytes, or 0: no effect names */
+    uint8_t doc_step;       /* 0 tag, 1 length, then LZ4: 2 token, 3 more length, 4 text,
+                             * 5 and 6 offset, 7 more length, 8 not understood */
+    uint8_t doc_token;
+    uint8_t doc_quote;      /* in a string: 1, or 2 after a backslash */
+    uint8_t doc_key;        /* the string before this one: 1 nodeId, 2 FenderId */
+    uint8_t doc_node;       /* effect being described, or MUSTANG_NONE */
+    uint8_t word_used;
+    uint16_t doc_offset;
+    uint32_t doc_count;
+    uint32_t doc_size;      /* unpacked so far */
+    uint32_t doc_left;      /* letters still to copy from the window */
+    char word[MUSTANG_WORD_MAX];
 } mustang_t;
+
+/* The amp's effects, and names for them in two lines of at most six letters. */
+static const struct { const char *id, *top, *bottom; } mustang_models[MUSTANG_MODELS] = {
+    {"ACD_LargeOverdrive", "OVER", "DRIVE"},
+    {"ACD_Greenbox", "GREEN", "BOX"},
+    {"ACD_MythicDrive", "MYTHIC", "DRIVE"},
+    {"ACD_Blackbox", "BLACK", "BOX"},
+    {"ACD_VariFuzz", "VARI", "FUZZ"},
+    {"ACD_BigFuzzGT", "BIG", "FUZZ"},
+    {"ACD_Octobot", "OCTO", "BOT"},
+    {"ACD_CompressorSimple", "COMP", ""},
+    {"ACD_Sustain", "SUS", "TAIN"},
+    {"ACD_MustangFiveBandEq1", "5-BAND", "EQ"},
+    {"ACD_EcFilter", "ENV", "FILTER"},
+    {"ACD_ChorusSine", "CHORUS", ""},
+    {"ACD_FlangerTriangle", "FLANGE", ""},
+    {"ACD_PhaserFender", "PHASER", ""},
+    {"ACD_Vibratone", "VIBRA", "TONE"},
+    {"ACD_TremoloSine", "TREM", ""},
+    {"ACD_TremoloHarmonic", "HARM", "TREM"},
+    {"ACD_BoilerPlateMono", "MONO", "DELAY"},
+    {"ACD_BoilerPlateTapeLite", "TAPE", "DELAY"},
+    {"ACD_ModDelay", "MOD", "DELAY"},
+    {"ACD_BoilerPlateReverse", "REVRSE", "DELAY"},
+    {"ACD_FenderLargeHall", "LARGE", "HALL"},
+    {"ACD_FenderSmallRoom", "SMALL", "ROOM"},
+    {"ACD_Spring65", "SPRING", ""},
+    {"ACD_FenderLargeModulatedHall", "MOD", "HALL"},
+};
 
 static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp",
                                                          "amp", "amp", "amp", "reverb"};
@@ -264,12 +324,21 @@ static inline uint8_t mustang_shown(const mustang_t *s)
          : s->selecting != MUSTANG_NONE ? s->selecting : s->slot;
 }
 
+static inline void mustang_models_forget(mustang_t *s)
+{
+    memset(s->models, 0, sizeof(s->models));
+    s->models_seen = s->models_tries = 0;
+    s->doc_step = 8; /* one that is arriving is for the old preset */
+    s->doc_left = 0;
+}
+
 static inline void mustang_select(mustang_t *s, uint8_t slot)
 {
     if (slot >= MUSTANG_PRESETS) return;
     s->wanted = slot;
     s->effect_pending = 0; /* belonged to the previous preset */
     s->effect_known = 0;
+    mustang_models_forget(s);
     s->dial_known = s->dial_pending = s->dial_check = 0;
     s->muted = 0; /* a preset brings its own volume */
     s->read_pending = s->read_tries = 0;
@@ -628,6 +697,12 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             s->sending_arg = i;
             return mustang_read_packet(i, out);
         }
+        if (i == MUSTANG_EFFECTS - 1 && s->window && !s->models_seen && s->slot < MUSTANG_PRESETS &&
+            s->models_tries < MUSTANG_READ_TRIES && (s->models_tries ? now - s->models_ms >= MUSTANG_READ_MS : now - s->select_ms >= MUSTANG_MODELS_MS)) {
+            s->sending = MUSTANG_SEND_MODELS; /* the current preset, as the startup messages ask for it */
+            memcpy(out, hello[3] + 1, hello[3][0]);
+            return hello[3][0];
+        }
     }
     return 0;
 }
@@ -669,6 +744,10 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         break;
     case MUSTANG_SEND_EQ_READ: /* once; turning the knob asks again */
         s->eq_check = 0;
+        break;
+    case MUSTANG_SEND_MODELS:
+        s->models_tries++;
+        s->models_ms = now;
         break;
     case MUSTANG_SEND_TUNER:
         if (s->tuner_send == arg) s->tuner_send = 0;
@@ -738,6 +817,110 @@ static inline uint8_t mustang_equals(const uint8_t *p, uint32_t length, const ch
 
 static inline char mustang_printable(uint8_t c) { return c >= 0x20 && c < 0x7f ? (char)c : '?'; }
 
+static inline uint8_t mustang_model(const char *id, uint32_t length)
+{
+    uint8_t i;
+    if (mustang_equals((const uint8_t *)id, length, "DUBS_Unknown") ||
+        mustang_equals((const uint8_t *)id, length, "DUBS_Passthru")) return MUSTANG_NONE;
+    for (i = 0; i < MUSTANG_MODELS; ++i)
+        if (mustang_equals((const uint8_t *)id, length, mustang_models[i].id)) return (uint8_t)(i + 1);
+    return 0;
+}
+
+static inline uint8_t mustang_effect_node(const char *node, uint32_t length)
+{
+    uint8_t i;
+    for (i = 0; i < MUSTANG_EFFECTS; ++i)
+        if (mustang_equals((const uint8_t *)node, length, mustang_nodes[i])) return i;
+    return MUSTANG_NONE;
+}
+
+/* One letter of the unpacked preset. Only "nodeId":"stomp" and "FenderId":"ACD_..." matter. */
+static inline void mustang_doc_letter(mustang_t *s, uint8_t c)
+{
+    s->window[s->doc_size++ & (MUSTANG_WINDOW - 1)] = c;
+    if (s->doc_quote == 2) { s->doc_quote = 1; c = '?'; }
+    else if (s->doc_quote && c == '\\') { s->doc_quote = 2; return; }
+    else if (c == '"') {
+        if (!s->doc_quote) { s->doc_quote = 1; s->word_used = 0; return; }
+        s->doc_quote = 0;
+        if (s->doc_key == 1) s->doc_node = mustang_effect_node(s->word, s->word_used);
+        else if (s->doc_key == 2 && s->doc_node != MUSTANG_NONE)
+            s->models[s->doc_node] = mustang_model(s->word, s->word_used);
+        if (s->doc_key) s->doc_key = 0;
+        else s->doc_key = mustang_equals((const uint8_t *)s->word, s->word_used, "nodeId") ? 1
+                        : mustang_equals((const uint8_t *)s->word, s->word_used, "FenderId") ? 2 : 0;
+        return;
+    }
+    if (!s->doc_quote) return;
+    if (s->word_used < MUSTANG_WORD_MAX) s->word[s->word_used++] = (char)c;
+    else s->word[0] = 0; /* too long to be one of ours */
+}
+
+static inline void mustang_doc_copy(mustang_t *s)
+{
+    uint32_t left = s->doc_count + 4;
+    if (!s->doc_offset || s->doc_offset > s->doc_size || left > 4096) { s->doc_step = 8; return; }
+    s->doc_left = left;
+    s->doc_step = 2;
+}
+
+/* Part of the copy; call until doc_left is 0. Text from before the window is
+ * lost; a name it was part of stays unknown. */
+static inline void mustang_doc_work(mustang_t *s)
+{
+    uint8_t n;
+    for (n = MUSTANG_COPY_STEP; n && s->doc_left; --n, --s->doc_left)
+        mustang_doc_letter(s, s->doc_offset > MUSTANG_WINDOW ? '?' :
+                           s->window[(s->doc_size - s->doc_offset) & (MUSTANG_WINDOW - 1)]);
+}
+
+/* The current preset, an LZ4 block of JSON, unpacked byte by byte as it arrives. */
+static inline void mustang_doc_byte(mustang_t *s, uint8_t b)
+{
+    switch (s->doc_step) {
+    case 0:
+        s->doc_step = b == 0x0a && s->window && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE ? 1 : 8;
+        break;
+    case 1:
+        if (b & 0x80) break;
+        s->doc_step = 2;
+        s->doc_size = 0;
+        s->doc_quote = s->doc_key = 0;
+        s->doc_node = MUSTANG_NONE;
+        break;
+    case 2:
+        s->doc_token = b;
+        s->doc_count = b >> 4;
+        s->doc_step = s->doc_count == 15 ? 3 : s->doc_count ? 4 : 5;
+        break;
+    case 3:
+        s->doc_count += b;
+        if (b != 255) s->doc_step = 4;
+        break;
+    case 4:
+        mustang_doc_letter(s, b);
+        if (!--s->doc_count) s->doc_step = 5;
+        break;
+    case 5:
+        s->doc_offset = b;
+        s->doc_step = 6;
+        break;
+    case 6:
+        s->doc_offset |= (uint16_t)(b << 8);
+        s->doc_count = s->doc_token & 15;
+        if (s->doc_count == 15) s->doc_step = 7;
+        else mustang_doc_copy(s);
+        break;
+    case 7:
+        s->doc_count += b;
+        if (b != 255) mustang_doc_copy(s);
+        break;
+    default:
+        break;
+    }
+}
+
 /* A short reply that is now complete in rx_body. */
 static inline void mustang_reply(mustang_t *s)
 {
@@ -763,6 +946,7 @@ static inline void mustang_reply(mustang_t *s)
         s->slot = (uint8_t)first;
         if (s->selecting == s->slot) s->selecting = MUSTANG_NONE;
         s->effect_known &= keep;
+        mustang_models_forget(s);
         s->dial_known = s->dial_pending = s->dial_check = 0;
         s->reverb_db = 0;
         s->muted = 0;
@@ -813,6 +997,10 @@ static inline void mustang_reply(mustang_t *s)
             s->effect_known |= bit;
             s->effect_on = flag ? (uint8_t)(s->effect_on & ~bit) : (uint8_t)(s->effect_on | bit);
         }
+    } else if (s->rx_kind == 15) { /* another effect put in place */
+        i = mustang_effect_node((const char *)p + text[0], size[0]);
+        if (i != MUSTANG_NONE && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE)
+            s->models[i] = mustang_model((const char *)p + text[1], size[1]);
     } else if (s->rx_kind == 19) { /* EQ: asked for, set, or its buttons pressed */
         if (s->eq_pending || s->sending == MUSTANG_SEND_EQ) return;
         s->eq_check = 0;
@@ -879,7 +1067,7 @@ static inline void mustang_rx_body(mustang_t *s, uint32_t length)
 {
     s->rx_body_left = length;
     s->rx_used = 0;
-    s->name_step = s->name_index = 0;
+    s->name_step = s->name_index = s->doc_step = 0;
     if (length > s->rx_left) { s->rx_state = MUSTANG_RX_JUNK; return; }
     s->rx_state = length ? MUSTANG_RX_BODY : MUSTANG_RX_TAG;
 }
@@ -917,10 +1105,12 @@ static inline void mustang_rx_byte(mustang_t *s, uint8_t b)
         break;
     case MUSTANG_RX_BODY:
         if (s->rx_kind == 12) mustang_name_byte(s, b);
+        else if (s->rx_kind == 4) mustang_doc_byte(s, b);
         else if (s->rx_used < MUSTANG_BODY_MAX) s->rx_body[s->rx_used++] = b;
-        else s->rx_kind = 0; /* long replies, such as whole presets, are not needed */
+        else s->rx_kind = 0; /* other long replies are not needed */
         if (!--s->rx_body_left) {
             if (s->rx_kind == 12) s->names_rev++;
+            if (s->rx_kind == 4 && s->doc_step == 5) s->models_seen = 1; /* LZ4 ends after text */
             mustang_reply(s);
             s->rx_state = MUSTANG_RX_TAG;
         }
@@ -939,18 +1129,33 @@ static inline void mustang_rx_byte(mustang_t *s, uint8_t b)
 static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t length, uint32_t now)
 {
     uint16_t i;
+    uint8_t go;
+    MUSTANG_LOCK();
     if (length < 3 || p[0] < 0x33 || p[0] > 0x35 || p[1] || p[2] != length - 3) {
         s->rx_state = MUSTANG_RX_JUNK;
+        MUSTANG_UNLOCK();
         return;
     }
     if (p[0] == 0x33 || now - s->rx_ms > MUSTANG_RX_GAP_MS) s->rx_state = MUSTANG_RX_IDLE;
     s->rx_ms = now;
     if (p[0] == 0x34 && s->rx_state == MUSTANG_RX_IDLE) s->rx_state = MUSTANG_RX_JUNK;
-    for (i = 3; i < length && s->rx_state != MUSTANG_RX_JUNK; ++i) {
+    go = s->rx_state != MUSTANG_RX_JUNK;
+    MUSTANG_UNLOCK();
+    for (i = 3; i < length && go; ++i) {
+        MUSTANG_LOCK();
         mustang_rx_byte(s, p[i]);
-        if (s->rx_state == MUSTANG_RX_IDLE) break;
+        go = s->rx_state != MUSTANG_RX_JUNK && s->rx_state != MUSTANG_RX_IDLE;
+        MUSTANG_UNLOCK();
+        /* The other tasks may reset or change preset here, which also ends the copy. */
+        while (s->doc_left) {
+            MUSTANG_LOCK();
+            mustang_doc_work(s);
+            MUSTANG_UNLOCK();
+        }
     }
+    MUSTANG_LOCK();
     if (p[0] == 0x35 && s->rx_state == MUSTANG_RX_JUNK) s->rx_state = MUSTANG_RX_IDLE;
+    MUSTANG_UNLOCK();
 }
 
 /* ---- to the display ---- */
@@ -961,6 +1166,7 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->pending = s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE;
     v->known = s->effect_known;
     v->on = s->effect_on;
+    memcpy(v->models, s->models, sizeof(v->models));
     v->previous = s->previous;
     v->dial = 0;
     v->dial_known = s->dial_known;
