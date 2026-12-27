@@ -3088,6 +3088,12 @@ static u8 md400_daw_active;       /* display and controls taken over */
 static u8 md400_mustang_active;   /* Mustang Micro Plus screen and controls */
 static u8 md400_mustang_layout;   /* footswitches: 0 effects, 1 presets, 2 favorites */
 static u8 md400_mustang_leds;
+static u8 md400_mustang_blink;    /* the lights follow the effects: bit per effect to show */
+static u8 md400_mustang_blink_on;
+static u16 md400_mustang_mod_ms;
+static u16 md400_mustang_delay_ms;
+static u32 md400_mustang_beat_ms;
+static mustang_lights_t md400_mustang_lights;
 static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 EQ */
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
@@ -7533,6 +7539,7 @@ static void md400_mustang_enter(void)
     md400_mustang_active = 1;
     md400_mustang_layout = 0;
     md400_mustang_leds = 0;
+    md400_mustang_blink = 0;
     md400_mustang_knob = 0;
     md400_mustang_tone = 0;
     md400_mustang_editing = 0;
@@ -7830,9 +7837,27 @@ static u8 md400_mustang_edit_key(u8 event)
 }
 
 /* Called by the display every refresh; the switch LEDs follow the same state. */
-void md400_mustang_view_get(mustang_view_t *view)
+/* From the 2 ms pump: a faint blink lasts until the next call. */
+static void md400_mustang_lights_tick(void)
 {
     u8 leds;
+
+    if (!md400_mustang_active || !md400_mustang_blink) {
+        return;
+    }
+    leds = mustang_lights(&md400_mustang_lights, md400_mustang_blink, md400_mustang_blink_on,
+                          md400_mustang_mod_ms, md400_mustang_delay_ms, md400_mustang_beat_ms,
+                          sys_timer_get_ms());
+    if (leds != md400_mustang_leds) {
+        md400_mustang_leds = leds;
+        md400_led_sync();
+    }
+}
+
+void md400_mustang_view_get(mustang_view_t *view)
+{
+    u8 leds = 0;
+    u8 blink = 0;
 
     trans_mustang_view(view);
     if (md400_mustang_tapping && ((view->link != MUSTANG_LINK_READY) ||
@@ -7861,8 +7886,29 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (!md400_bt_user_enable_load()) {
         view->link = MUSTANG_LINK_BT_OFF;
     }
-    leds = ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) ?
-           (view->on & view->known) : 0;
+    if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3))) {
+        u8 i;
+        blink = view->known;
+        for (i = 0; i < MUSTANG_EFFECTS; i++) {
+            if (view->models[i] == MUSTANG_NONE) {
+                blink &= ~BIT(i); /* nothing here to switch */
+            }
+        }
+        md400_mustang_blink_on = view->on;
+    } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->delay_ms) {
+        blink = BIT(2); /* the tempo being tapped */
+        md400_mustang_blink_on = BIT(2);
+    }
+    md400_mustang_mod_ms = view->mod_ms;
+    md400_mustang_delay_ms = view->delay_ms;
+    md400_mustang_beat_ms = view->beat_ms;
+    if (blink && !md400_mustang_blink) {
+        memset(&md400_mustang_lights, 0, sizeof(md400_mustang_lights));
+    }
+    md400_mustang_blink = blink;
+    if (blink) {
+        return; /* md400_mustang_lights_tick() sets them */
+    }
     if ((view->link == MUSTANG_LINK_READY) && (view->layout == 4)) {
         u8 i;
         for (i = 0; i < MUSTANG_FAVORITES; i++) {
@@ -14528,6 +14574,7 @@ u32 ac632n_usb_midi_tx(u8 *packet, u32 max_len)
 
 static void ble_midi_tx_send_pump(void)
 {
+    md400_mustang_lights_tick();
     if (md400_nb_ble_tx_pump()) return;
     u16 used;
     u8 raw[32];

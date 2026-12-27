@@ -57,6 +57,11 @@
 #define MUSTANG_MODELS        25
 #define MUSTANG_READ_MS       800  /* ask again for effects not reported by then */
 #define MUSTANG_READ_TRIES    3
+#define MUSTANG_TEMPOS        (MUSTANG_TIMES + 1) /* the delay's time by each name, then the mod's rate */
+#define MUSTANG_TEMPO_TRIES   2
+#define MUSTANG_DARK_MS       400  /* the longest a switched-on effect goes dark in each beat */
+#define MUSTANG_FAINT_MS      2000 /* between faint blinks at most, and without a tempo */
+#define MUSTANG_TOUCH_MS      300  /* lit at once when switched on, whatever the beat */
 #define MUSTANG_RX_GAP_MS     1000 /* a reply this late has lost its end */
 #define MUSTANG_FAIL_LIMIT    250 /* pump ticks, about 0.5 s */
 
@@ -84,6 +89,7 @@ enum {
     MUSTANG_SEND_DELAY_READ,
     MUSTANG_SEND_TUNER,
     MUSTANG_SEND_MODELS,
+    MUSTANG_SEND_TEMPO_READ,
 };
 
 enum { /* reply parser */
@@ -118,6 +124,8 @@ typedef struct {
     uint8_t tap_lit;    /* tile for the last tap, or MUSTANG_NONE */
     uint8_t tap_none;   /* this preset has no delay to set */
     uint16_t delay_ms;  /* 0 until known */
+    uint16_t mod_ms;    /* one turn of the modulation; 0 until known */
+    uint32_t beat_ms;   /* time of the last tap */
     uint8_t favorites[MUSTANG_FAVORITES]; /* zero-based presets, or MUSTANG_NONE */
     uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
     uint8_t favorite_note;   /* bit per favorite: just stored */
@@ -176,6 +184,10 @@ typedef struct {
     uint8_t tap_lit;
     uint8_t delay_pending;
     uint16_t delay_ms;
+    uint16_t mod_ms;
+    uint8_t tempo_ask;      /* bit per MUSTANG_TEMPOS: ask the amp */
+    uint8_t tempo_tries;
+    uint32_t tempo_ms;
     uint16_t tap_gaps[MUSTANG_TAPS];
     uint32_t tap_ms;
     uint32_t tap_asked_ms;
@@ -569,6 +581,11 @@ static inline uint8_t mustang_read_packet(uint8_t item, uint8_t *out)
     return mustang_ask_packet(mustang_nodes[item], mustang_params[item], out);
 }
 
+static inline uint8_t mustang_tempo_packet(uint8_t i, uint8_t *out)
+{
+    return i < MUSTANG_TIMES ? mustang_ask_packet("delay", mustang_times[i], out) : mustang_ask_packet("mod", "ratehz", out);
+}
+
 /* Next packet due at `now`, or 0. Call mustang_sent() or mustang_failed() after. */
 static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTANG_PACKET_MAX])
 {
@@ -693,6 +710,19 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             return hello[3][0];
         }
     }
+    if (s->slot >= MUSTANG_PRESETS) return 0;
+    if (!s->tempo_ask && (!s->mod_ms || !s->delay_ms) && s->tempo_tries < MUSTANG_TEMPO_TRIES &&
+        (!s->tempo_tries || now - s->tempo_ms >= MUSTANG_READ_MS)) {
+        s->tempo_tries++;
+        s->tempo_ask = (uint8_t)((s->delay_ms ? 0 : (1u << MUSTANG_TIMES) - 1) | (s->mod_ms ? 0 : 1u << MUSTANG_TIMES));
+    }
+    for (i = 0; i < MUSTANG_TEMPOS; ++i) {
+        if (s->tempo_ask & (1u << i)) {
+            s->sending = MUSTANG_SEND_TEMPO_READ;
+            s->sending_arg = i;
+            return mustang_tempo_packet(i, out);
+        }
+    }
     return 0;
 }
 
@@ -733,6 +763,10 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         break;
     case MUSTANG_SEND_EQ_READ: /* once; turning the knob asks again */
         s->eq_check = 0;
+        break;
+    case MUSTANG_SEND_TEMPO_READ:
+        s->tempo_ask &= (uint8_t)~(1u << arg);
+        s->tempo_ms = now;
         break;
     case MUSTANG_SEND_MODELS:
         s->models_tries++;
@@ -932,6 +966,8 @@ static inline void mustang_reply(mustang_t *s)
         s->dial_known = s->dial_pending = s->dial_check = 0;
         s->reverb_db = 0;
         s->muted = 0;
+        s->mod_ms = 0;
+        s->tempo_ask = s->tempo_tries = 0;
         mustang_tap_forget(s);
         s->effect_on = (uint8_t)((s->effect_on & keep) | (~keep & ((1u << MUSTANG_EFFECTS) - 1)));
         s->read_pending = MUSTANG_ALL;
@@ -968,6 +1004,12 @@ static inline void mustang_reply(mustang_t *s)
                 s->delay_pending = s->tap_count > 0; /* tapped before the answer */
             }
             if (!s->tap_used && !s->delay_pending && s->sending != MUSTANG_SEND_DELAY) s->delay_ms = (uint16_t)value;
+            return;
+        }
+        if (mustang_equals(p + text[0], size[0], "mod") && mustang_equals(p + text[1], size[1], "ratehz")) {
+            int rate = mustang_scaled(number32, 100); /* hundredths of a turn per second */
+            if (rate < 5 || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+            s->mod_ms = (uint16_t)(100000 / rate);
             return;
         }
         if (!mustang_equals(p + text[1], size[1], "bypass")) return;
@@ -1125,6 +1167,43 @@ static inline void mustang_notify(mustang_t *s, const uint8_t *p, uint16_t lengt
     if (p[0] == 0x35 && s->rx_state == MUSTANG_RX_JUNK) s->rx_state = MUSTANG_RX_IDLE;
 }
 
+/* ---- to the lights ---- */
+
+/* The switch lights can only be on or off, so faint is a flash of one call.
+ * An effect that is on blinks with its tempo and is lit at least half the time;
+ * one that is off gives a faint blink on the beat. */
+typedef struct {
+    uint8_t on, started;
+    uint32_t touched_ms[MUSTANG_EFFECTS];
+    uint32_t beat[MUSTANG_EFFECTS];
+} mustang_lights_t;
+
+/* Call every few ms. known, on: bit per effect. Returns the lights to switch on. */
+static inline uint8_t mustang_lights(mustang_lights_t *l, uint8_t known, uint8_t on, uint16_t mod_ms,
+                                     uint16_t delay_ms, uint32_t beat_ms, uint32_t now)
+{
+    uint8_t i, lit = 0;
+    on &= known;
+    for (i = 0; i < MUSTANG_EFFECTS; ++i) {
+        uint8_t bit = (uint8_t)(1u << i);
+        uint32_t period = i == 1 ? mod_ms : i == 2 ? delay_ms : 0, since = i == 2 ? now - beat_ms : now, beat;
+        if (!(known & bit)) continue;
+        if (on & bit) {
+            uint32_t dark = period / 2 < MUSTANG_DARK_MS ? period / 2 : MUSTANG_DARK_MS;
+            if (!(l->on & bit)) l->touched_ms[i] = now;
+            if (!period || since % period < period - dark || now - l->touched_ms[i] < MUSTANG_TOUCH_MS) lit |= bit;
+            continue;
+        }
+        if (!period || period > MUSTANG_FAINT_MS) period = MUSTANG_FAINT_MS;
+        beat = since / period;
+        if (l->started && beat != l->beat[i]) lit |= bit;
+        l->beat[i] = beat;
+    }
+    l->on = on;
+    l->started = 1;
+    return lit;
+}
+
 /* ---- to the display ---- */
 
 static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
@@ -1145,6 +1224,8 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->tap_lit = s->tap_lit;
     v->tap_none = s->tap_none;
     v->delay_ms = s->delay_ms;
+    v->mod_ms = s->mod_ms;
+    v->beat_ms = s->tap_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));
     v->favorite_edit = MUSTANG_NONE;
     v->favorite_note = v->favorite_failed = 0;
