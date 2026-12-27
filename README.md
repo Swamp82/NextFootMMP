@@ -63,7 +63,7 @@ down, the amp stays quiet: choose a preset to get its volume back.
 
 If the pedal doesn't reach silent or full volume, or works backwards, calibrate it on the normal Nexfoot screens:
 
-1. Put the heel down, hold EDIT for 3 seconds, then press EDIT to open the settings.
+1. Put the heel down, hold EDIT for 3 seconds, let go, then hold EDIT for a second to open the settings.
 2. Check that knob 3 is set to EXP. SWT is for a footswitch, which Mustang mode ignores.
 3. Turn knob 4 one click to the right. It shows MIN. With the heel still down, turn one more click. It shows MAX.
 4. Put the toe down and turn one more click. It shows OK.
