@@ -18,7 +18,9 @@
 
 #define MUSTANG_PRESETS       100
 #define MUSTANG_NONE          0xff
-#define MUSTANG_PACKET_MAX    40
+#define MUSTANG_PACKET_MAX    48
+#define MUSTANG_SWAP_SETTLE_MS 200 /* swap only to the effect where the knob stops */
+#define MUSTANG_SWAP_CHECK_MS 1000 /* not confirmed by then: read the preset again */
 #define MUSTANG_CC_NEXT       102
 #define MUSTANG_CC_PREV       103
 #define MUSTANG_CC_EFFECT     104
@@ -90,6 +92,7 @@ enum {
     MUSTANG_SEND_TUNER,
     MUSTANG_SEND_MODELS,
     MUSTANG_SEND_TEMPO_READ,
+    MUSTANG_SEND_SWAP,
 };
 
 enum { /* reply parser */
@@ -108,7 +111,8 @@ typedef struct {
     uint8_t link;
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
                        * 4 favorites, 5 editing them,
-                       * 6 tuner and mute, 7 asking whether to save the favorites */
+                       * 6 tuner and mute, 7 asking whether to save the favorites,
+                       * 8 effects, with knobs that swap them */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
@@ -212,6 +216,9 @@ typedef struct {
     uint8_t models[MUSTANG_EFFECTS];
     uint8_t models_seen;    /* the current preset has been read */
     uint8_t models_tries;
+    uint8_t swap_pending;   /* bit per effect: put models[] in place */
+    uint8_t swap_wait;      /* ... sent, not confirmed */
+    uint32_t swap_ms;
     uint32_t models_ms;
     uint8_t *window;        /* caller's MUSTANG_WINDOW bytes, or 0: no effect names */
     uint8_t doc_step;       /* 0 tag, 1 length, then LZ4: 2 token, 3 more length, 4 text,
@@ -255,6 +262,8 @@ static const struct { const char *id, *top, *bottom; } mustang_models[MUSTANG_MO
     {"ACD_Spring65", "SPRING", ""},
     {"ACD_FenderLargeModulatedHall", "MOD", "HALL"},
 };
+/* Where each effect's own models start in that list. */
+static const uint8_t mustang_model_first[MUSTANG_EFFECTS + 1] = {0, 11, 17, 21, MUSTANG_MODELS};
 
 static const char *const mustang_nodes[MUSTANG_ITEMS] = {"stomp", "mod", "delay", "reverb", "amp", "amp",
                                                          "amp", "amp", "amp", "reverb"};
@@ -331,6 +340,25 @@ static inline void mustang_models_forget(mustang_t *s)
 {
     memset(s->models, 0, sizeof(s->models));
     s->models_seen = s->models_tries = 0;
+    s->swap_pending = s->swap_wait = 0;
+}
+
+/* Another effect in the same place, one per click. Like the knobs, this changes
+ * the sound that is loaded and not the stored preset. */
+static inline void mustang_swap(mustang_t *s, uint8_t effect, int clicks, uint32_t now)
+{
+    uint8_t first, last, model;
+    if (effect >= MUSTANG_EFFECTS || !clicks || s->quiet || !s->models_seen ||
+        s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+    first = (uint8_t)(mustang_model_first[effect] + 1);
+    last = mustang_model_first[effect + 1];
+    model = s->models[effect];
+    if (model < first || model > last) model = clicks > 0 ? first : last; /* empty, or not in the list */
+    else if (clicks > 0) model = model == last ? first : (uint8_t)(model + 1);
+    else model = model == first ? last : (uint8_t)(model - 1);
+    s->models[effect] = model;
+    s->swap_pending |= (uint8_t)(1u << effect);
+    s->swap_ms = now;
 }
 
 static inline void mustang_select(mustang_t *s, uint8_t slot)
@@ -581,6 +609,37 @@ static inline uint8_t mustang_read_packet(uint8_t item, uint8_t *out)
     return mustang_ask_packet(mustang_nodes[item], mustang_params[item], out);
 }
 
+static inline uint8_t mustang_swap_packet(uint8_t effect, uint8_t model, uint8_t *out)
+{
+    const char *node = mustang_nodes[effect], *id = mustang_models[model - 1].id;
+    uint8_t name = (uint8_t)strlen(node), size = (uint8_t)strlen(id);
+    uint8_t body = (uint8_t)(2 + name + 2 + size), n = 0;
+    out[n++] = 0x35; out[n++] = 0; out[n++] = (uint8_t)(body + 5);
+    out[n++] = 0x0a; out[n++] = (uint8_t)(body + 3);
+    out[n++] = 0x8a; out[n++] = 0x01; out[n++] = body; /* replaceNodeRequest */
+    out[n++] = 0x0a; out[n++] = name;
+    memcpy(out + n, node, name); n = (uint8_t)(n + name);
+    out[n++] = 0x12; out[n++] = size;
+    memcpy(out + n, id, size);
+    return (uint8_t)(n + size);
+}
+
+/* The new effect comes with its own settings. */
+static inline void mustang_swapped(mustang_t *s, uint8_t effect)
+{
+    s->read_pending |= (uint16_t)(1u << effect);
+    if (effect == 3) {
+        uint8_t bit = 1u << MUSTANG_DIAL_REVERB;
+        s->dial_known &= (uint8_t)~bit; s->dial_pending &= (uint8_t)~bit; s->dial_check &= (uint8_t)~bit;
+        s->reverb_db = 0;
+        s->read_pending |= (uint16_t)(1u << (MUSTANG_EFFECTS + MUSTANG_DIAL_REVERB));
+        s->read_tries = 0;
+    }
+    if (effect == 1) s->mod_ms = 0;
+    if (effect == 2) mustang_tap_forget(s);
+    if (effect == 1 || effect == 2) s->tempo_ask = s->tempo_tries = 0;
+}
+
 static inline uint8_t mustang_tempo_packet(uint8_t i, uint8_t *out)
 {
     return i < MUSTANG_TIMES ? mustang_ask_packet("delay", mustang_times[i], out) : mustang_ask_packet("mod", "ratehz", out);
@@ -641,6 +700,17 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         memcpy(out, select, sizeof(select));
         out[8] = s->wanted; /* below 128, so one varint byte */
         return 9;
+    }
+    if (s->swap_pending && now - s->swap_ms >= MUSTANG_SWAP_SETTLE_MS) {
+        for (i = 0; !(s->swap_pending & (1u << i)); ++i) {}
+        s->sending = MUSTANG_SEND_SWAP;
+        s->sending_arg = i;
+        s->swap_pending &= (uint8_t)~(1u << i); /* a turn from now on sets it again */
+        return mustang_swap_packet(i, s->models[i], out);
+    }
+    if (s->swap_wait && !s->swap_pending && now - s->swap_ms >= MUSTANG_SWAP_CHECK_MS) {
+        for (i = 0; i < MUSTANG_EFFECTS; ++i) if (s->swap_wait & (1u << i)) mustang_swapped(s, i);
+        s->swap_wait = s->models_seen = s->models_tries = 0;
     }
     for (i = 0; i < MUSTANG_EFFECTS; ++i) {
         if (s->effect_pending & (1u << i)) {
@@ -764,6 +834,10 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
     case MUSTANG_SEND_EQ_READ: /* once; turning the knob asks again */
         s->eq_check = 0;
         break;
+    case MUSTANG_SEND_SWAP:
+        s->swap_wait |= (uint8_t)(1u << arg);
+        s->swap_ms = now;
+        break;
     case MUSTANG_SEND_TEMPO_READ:
         s->tempo_ask &= (uint8_t)~(1u << arg);
         s->tempo_ms = now;
@@ -793,6 +867,7 @@ static inline void mustang_failed(mustang_t *s, uint32_t now)
     if (++s->failures >= MUSTANG_FAIL_LIMIT) mustang_finish(s, now, 0);
     else if (s->sending == MUSTANG_SEND_DIAL) s->dial_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_EQ) s->eq_pending = 1;
+    else if (s->sending == MUSTANG_SEND_SWAP) s->swap_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_DELAY) s->delay_pending = s->tap_time != MUSTANG_NONE;
 }
 
@@ -896,7 +971,8 @@ static inline void mustang_doc_byte(mustang_t *s, uint8_t b)
 {
     switch (s->doc_step) {
     case 0:
-        s->doc_step = b == 0x0a && s->window && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE ? 1 : 8;
+        s->doc_step = b == 0x0a && s->window && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE &&
+                      !s->swap_pending && s->sending != MUSTANG_SEND_SWAP ? 1 : 8;
         break;
     case 1:
         if (b & 0x80) break;
@@ -1023,7 +1099,11 @@ static inline void mustang_reply(mustang_t *s)
         }
     } else if (s->rx_kind == 15) { /* another effect put in place */
         i = mustang_effect_node((const char *)p + text[0], size[0]);
-        if (i != MUSTANG_NONE && s->wanted == MUSTANG_NONE && s->selecting == MUSTANG_NONE)
+        if (i == MUSTANG_NONE || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+        s->swap_wait &= (uint8_t)~(1u << i);
+        mustang_swapped(s, i);
+        /* While the knob turns on, answers lag behind it. */
+        if (!(s->swap_pending & (1u << i)) && !(s->sending == MUSTANG_SEND_SWAP && s->sending_arg == i))
             s->models[i] = mustang_model((const char *)p + text[1], size[1]);
     } else if (s->rx_kind == 19) { /* EQ: asked for, set, or its buttons pressed */
         if (s->eq_pending || s->sending == MUSTANG_SEND_EQ) return;

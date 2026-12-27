@@ -295,6 +295,13 @@ static void amp_rate(const char *node, const char *param, float value)
     b[n++] = 0x1d; memcpy(b + n, &value, 4); n = (uint8_t)(n + 4);
     amp_reply(9, b, n, 117, 0);
 }
+static void amp_swap(const char *node, const char *id)
+{
+    uint8_t b[60], n = 0, k = (uint8_t)strlen(node);
+    b[n++] = 0x0a; b[n++] = k; memcpy(b + n, node, k); n = (uint8_t)(n + k);
+    k = (uint8_t)strlen(id); b[n++] = 0x12; b[n++] = k; memcpy(b + n, id, k);
+    amp_reply(15, b, n + k, 117, 0);
+}
 /* Speeds of the delay and modulation, and the lights that show them. */
 static void lights(void)
 {
@@ -379,6 +386,48 @@ static void models(void)
     }
     CHECK(guarded[0] == 0xa5 && guarded[MUSTANG_WINDOW + 1] == 0xa5);
     amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", "") && is_model(3, "MOD", "HALL"));
+}
+
+/* Another effect in the same place. */
+static void swaps(void)
+{
+    static uint8_t window[MUSTANG_WINDOW];
+    mustang_view_t v;
+    uint8_t i, k;
+    for (i = 0; i < MUSTANG_EFFECTS; ++i) /* every packet fits, and names an effect that belongs there */
+        for (k = (uint8_t)(mustang_model_first[i] + 1); k <= mustang_model_first[i + 1]; ++k) {
+            CHECK(5 + 3 + 4 + strlen(mustang_nodes[i]) + strlen(mustang_models[k - 1].id) <= MUSTANG_PACKET_MAX);
+            CHECK(mustang_swap_packet(i, k, out) == out[2] + 3 && out[4] == out[2] - 2 && out[7] == out[4] - 3);
+        }
+    start(5000); s.names = names; s.window = window; amp_slot(4);
+    mustang_swap(&s, 0, 1, now); CHECK(!s.swap_pending); /* not known yet what is there */
+    pump(300); amp_doc(doc_amp, sizeof(doc_amp), 117); pump(1000); pump(1000);
+    amp_effect(1, 0); amp_rate("mod", "ratehz", 1.0f); amp_dial(5, -20.0f, 1);
+    /* Turning past several: only the last goes out. */
+    mustang_swap(&s, 1, 1, now); mustang_swap(&s, 1, 3, now); CHECK(is_model(1, "VIBRA", "TONE"));
+    CHECK(is_hex(pump(600), "3500190a178a01140a036d6f64120d4143445f5669627261746f6e65"));
+    CHECK(pump(100) == 0);
+    amp_swap("mod", "ACD_Vibratone"); mustang_view(&s, &v); CHECK(is_model(1, "VIBRA", "TONE") && !v.mod_ms && !s.swap_wait);
+    CHECK(s.read_pending & 2); /* on or off is asked again */
+    pump(3000); CHECK(s.tempo_tries);
+    /* Each place keeps to its own effects, in a circle. */
+    mustang_swap(&s, 3, 1, now); CHECK(is_model(3, "LARGE", "HALL")); mustang_swap(&s, 3, -1, now); CHECK(is_model(3, "MOD", "HALL"));
+    mustang_swap(&s, 0, -1, now); CHECK(is_model(0, "OCTO", "BOT"));
+    CHECK(pump(600) && pump(600)); amp_swap("stomp", "ACD_Octobot"); amp_swap("reverb", "ACD_FenderSmallRoom");
+    mustang_view(&s, &v); CHECK(is_model(3, "SMALL", "ROOM") && !v.reverb_db && !(v.dial_known >> 5 & 1)); /* the amp decides */
+    /* Refused or lost: the preset is read again. */
+    mustang_swap(&s, 0, 1, now); CHECK(pump(400) > 9); CHECK(pump(2000) == 9);
+    amp_doc(doc_amp, sizeof(doc_amp), 117); CHECK(is_model(0, "COMP", ""));
+    /* Radio busy: still sent. Another preset: not any more. */
+    mustang_swap(&s, 0, 1, now); now += 300;
+    for (k = 0; k < 250 && !(mustang_next(&s, now, out) && s.sending == MUSTANG_SEND_SWAP); ++k, now += 2)
+        if (s.sending) mustang_sent(&s, now);
+    CHECK(k < 250);
+    mustang_failed(&s, now); CHECK(pump(300) == 28);
+    amp_swap("stomp", "ACD_Sustain"); mustang_swap(&s, 0, 1, now); mustang_select(&s, 8); CHECK(pump(100) == 9);
+    amp_slot(8); CHECK(pump(400) == 9); for (i = 0; i < 5; ++i) CHECK(pump(1000) <= 9);
+    /* An empty place takes its first effect. */
+    amp_doc(doc_a, sizeof(doc_a), 117); mustang_swap(&s, 1, 1, now); CHECK(is_model(1, "CHORUS", ""));
 }
 
 static void amp_eq(uint8_t eq)
@@ -685,7 +734,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); lights();
+    dials(); tone(); favorites(); quiet(); models(); lights(); swaps();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);

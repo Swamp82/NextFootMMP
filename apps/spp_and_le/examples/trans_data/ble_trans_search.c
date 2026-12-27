@@ -775,6 +775,15 @@ u8 trans_mustang_is_quiet(void)
     return trans_mustang_ready && trans_mustang.quiet;
 }
 
+void trans_mustang_swap(u8 effect, int clicks)
+{
+    u32 now = sys_timer_get_ms();
+
+    local_irq_disable();
+    if (trans_mustang_ready) mustang_swap(&trans_mustang, effect, clicks, now);
+    local_irq_enable();
+}
+
 void trans_mustang_last(void)
 {
     local_irq_disable();
