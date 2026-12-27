@@ -242,6 +242,16 @@ class Waiting(unittest.TestCase):
         self.assertIn(mmp_updater.NOT_FOUND_HELP, shown[0])
 
 
+class Started(unittest.TestCase):
+    def test_looks_quietly_and_survives_a_slow_pc(self):
+        import nexfoot_transport as nt
+        slow = nt.subprocess.TimeoutExpired("powershell", 15)
+        with mock.patch.object(nt.os, "name", "nt"), mock.patch.object(nt.subprocess, "CREATE_NO_WINDOW", 7, create=True), \
+                mock.patch.object(nt.subprocess, "run", side_effect=[slow, mock.Mock(stdout="1\n")]) as run:
+            nt.wait_runtime(5)
+        self.assertEqual([c.kwargs["creationflags"] for c in run.call_args_list], [7, 7])
+
+
 class Links(unittest.TestCase):
     def test_only_the_known_addresses_are_opened(self):
         page = (ROOT / "site/index.html").read_text(encoding="utf-8")

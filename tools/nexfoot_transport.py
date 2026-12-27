@@ -186,8 +186,11 @@ def wait_runtime(timeout: float):
     while time.monotonic() < deadline:
         if os.name == "nt":
             code = "@(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\\VID_4C4A&PID_4156\\*' }).Count"
-            result = subprocess.run(["powershell", "-NoProfile", "-Command", code],
-                                    capture_output=True, text=True, timeout=5, check=True)
+            try:
+                result = subprocess.run(["powershell", "-NoProfile", "-Command", code], capture_output=True, text=True,
+                                        timeout=15, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            except subprocess.SubprocessError:
+                continue  # a slow PC says nothing about the pedal, which is already verified
             if result.stdout.strip() == "1":
                 return
         else:
