@@ -3109,7 +3109,8 @@ static u8 md400_mustang_knob;     /* knob value on screen: 1 gain, 2 volume, 3 E
 static u32 md400_mustang_knob_ms;
 #define MD400_MUSTANG_KNOB_SHOW_MS 1500
 static u8 md400_mustang_tone;     /* knobs 1-4: 1 bass, middle, treble, reverb level; 2 swap the effects;
-                                   * 3 asking whether to save them */
+                                   * 3 asking whether to leave them: the only way out */
+static u8 md400_mustang_leaving;  /* leave once the amp has saved */
 static u8 md400_mustang_tapping;  /* each switch taps the tempo of its effect */
 static u32 md400_mustang_tap_ms;
 #define MD400_MUSTANG_TAP_SHOW_MS  5000
@@ -7578,6 +7579,7 @@ static void md400_mustang_enter(void)
     md400_mustang_blink = 0;
     md400_mustang_knob = 0;
     md400_mustang_tone = 0;
+    md400_mustang_leaving = 0;
     md400_mustang_editing = 0;
     md400_mustang_tapping = 0;
     md400_daw_reset_gestures();
@@ -7734,12 +7736,15 @@ static void md400_mustang_edit_gesture(u8 event, u8 control)
  * ask only if something was changed. */
 static void md400_mustang_swap_done(void)
 {
-    if ((md400_mustang_tone == 2) && trans_mustang_in_settings()) {
+    if (md400_mustang_leaving) {
+        return;
+    }
+    if (md400_mustang_tone == 3) {
+        md400_mustang_tone = 2; /* stay, where it was */
+    } else if (trans_mustang_in_settings()) {
         trans_mustang_settings(MUSTANG_NONE);
-    } else if (md400_mustang_tone == 3) {
-        md400_mustang_tone = 2; /* back to the effects */
     } else {
-        md400_mustang_tone = trans_mustang_is_swapped() ? 3 : 0;
+        md400_mustang_tone = 3;
     }
 }
 
@@ -7768,9 +7773,19 @@ static void md400_mustang_gesture(u8 event, u8 control)
         if ((event == MD400_EVENT_ENCODER_LONG) && (control == 4)) {
             md400_mustang_swap_done();
         } else if ((event == MD400_EVENT_ENCODER_SHORT) && (control >= 1) && (control <= MD400_ENCODER_COUNT)) {
-            md400_mustang_tone = 0;
-            if (control <= 2) {
+            if (md400_mustang_leaving || ((control <= 2) && !trans_mustang_is_swapped())) {
+                return; /* nothing to save */
+            }
+            if (control == 2) {
                 trans_mustang_save();
+                md400_mustang_leaving = 1; /* only once it is saved */
+            } else if (control == 3) {
+                md400_mustang_tone = 0;
+            } else {
+                if (control == 1) {
+                    trans_mustang_save();
+                }
+                md400_mustang_tone = 2;
             }
         }
         return;
@@ -7789,11 +7804,10 @@ static void md400_mustang_gesture(u8 event, u8 control)
         } else if (control == 4) {
             trans_mustang_settings(MUSTANG_NONE); /* choose another effect */
         } else {
-            if (control != 3) {
+            if (control == 1) {
                 trans_mustang_save();
-            }
-            if (control != 1) {
-                md400_mustang_tone = 0;
+            } else {
+                md400_mustang_tone = 3; /* ask first */
             }
         }
         return;
@@ -7964,7 +7978,7 @@ void md400_mustang_view_get(mustang_view_t *view)
     u8 leds = 0;
     u8 blink = 0;
 
-    if (md400_mustang_tone != 2) {
+    if (md400_mustang_tone < 2) {
         trans_mustang_settings(MUSTANG_NONE);
     }
     trans_mustang_view(view);
@@ -7982,8 +7996,10 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (md400_mustang_tone == 3) {
         if (view->link != MUSTANG_LINK_READY) {
             md400_mustang_tone = 2;
-        } else if (!view->swapped) {
-            md400_mustang_tone = 0; /* another preset was chosen on the amp */
+            md400_mustang_leaving = 0;
+        } else if (md400_mustang_leaving && (view->save != 1)) {
+            md400_mustang_leaving = 0;
+            md400_mustang_tone = (view->save == 2) ? 0 : 2; /* not saved: stay */
         }
     }
     view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
@@ -8029,11 +8045,11 @@ void md400_mustang_view_get(mustang_view_t *view)
             }
         }
     }
-    if ((view->link == MUSTANG_LINK_READY) && ((view->layout == 5) || (view->layout == 7) || (view->layout == 9))) {
+    if ((view->link == MUSTANG_LINK_READY) && ((view->layout == 5) || (view->layout == 7))) {
         leds = (view->layout != 5) ? 0x03 : /* yes */
                (md400_mustang_edit_slot < MUSTANG_FAVORITES) ? BIT(md400_mustang_edit_slot) : 0x0f;
     }
-    if ((view->link == MUSTANG_LINK_READY) && (view->layout == 10)) {
+    if ((view->link == MUSTANG_LINK_READY) && ((view->layout == 9) || (view->layout == 10))) {
         leds = view->swapped ? 0x0f : 0x0c; /* A and B once there is something to save */
     }
     if (leds != md400_mustang_leds) {
@@ -10876,6 +10892,7 @@ static void md400_edit_key_scan(void *priv)
     if (md400_edit_key_stable) {
         md400_edit_key_press_ticks++;
         if (md400_mustang_active &&
+            (md400_mustang_tone < 2) && /* not from the middle of an edit */
             (md400_edit_key_press_ticks == (MD400_MUSTANG_LEAVE_HOLD_MS / MD400_EDIT_KEY_SCAN_MS))) {
             md400_mustang_leave();
         }

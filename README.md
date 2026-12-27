@@ -53,18 +53,21 @@ With the tone knobs open, knobs 1 to 4 set bass, middle, treble and reverb level
 effects on and off. Press EDIT to go back, or hold D again to change effects. `N/A` means the preset's amp or reverb
 doesn't have that control. The modulated hall reverb keeps its level in dB, from -30 to 0.
 When changing effects, each knob goes through the effects for its own place: 11 stomps, 6 modulations, 4 delays and
-4 reverbs. The amp loads the one you stop at, with that effect's own settings. EDIT, or holding D again, goes back.
+4 reverbs. The amp loads the one you stop at, with that effect's own settings.
+EDIT, or holding D again, asks EXIT EDITING?; see below.
 Choosing the preset again brings back its own effects.
 While changing effects, press a switch for the settings of its effect, such as drive, rate, depth or feedback: up to four
 at a time on the knobs, and 1/2 or 1/3 at the top when there are more. EDIT goes to the next page, then to the next effect.
-A is SAVE, B is SAVE+EXIT, C is EXIT without saving and D is BACK to choosing effects. SAVE replaces the preset in the amp
+A is SAVE, B and C ask EXIT EDITING? and D is BACK to choosing effects. SAVE replaces the preset in the amp
 straight away, without asking. Holding A, B or C does nothing while editing effects. Delay feedback stops
 at 9.0, so it can't run away. The compressor has no settings here.
 In tap tempo each switch sets the tempo of its own effect, from the average of the last four gaps: B the mod's speed, C the
 delay's time and D the speed of the modulated hall. Stomps and the other reverbs have none. The knob under each one
 picks the division, from 2/1 to 1/16 with dotted and triplet values, as far as the amp can go: 30 to 1500 ms for delays and
 0.1 to 10 turns a second for the rest. It closes five seconds after the last tap or turn, or with EDIT.
-If you changed an effect or its settings, leaving the effects with EDIT asks SAVE TO AMP?: A or B is yes, C or D is no, and EDIT goes back. YES replaces the
+The pedal stays in effect editing until you answer EXIT EDITING?: A is SAVE and stay, B is SAVE+EXIT, C is EXIT without
+saving and D, or EDIT, is STAY. With nothing to save, only EXIT and STAY are there. If the amp doesn't save, it stays in
+editing. Holding EDIT for the MIDI screens doesn't work while editing effects. SAVE replaces the
 preset stored in the amp with everything you hear now, including gain, volume, tone and delay time. The pedal can't undo it.
 Nothing else is ever saved to your presets. The effect tiles show what the amp reports, or `--` if it doesn't.
 

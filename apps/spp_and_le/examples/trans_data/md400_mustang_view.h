@@ -167,7 +167,7 @@ static void mv_name(const mustang_view_t *v)
     else if (v->dial) mv_dial(v, line);
     else if (v->layout == 6) mv_split(v->tuner_on ? "TUNER ONSEE AMP" : v->muted ? "MUTED" : "ONE     MOMENT", line);
     else if (v->layout == 7) mv_split("SAVE    CHANGES?", line);
-    else if (v->layout == 9) mv_split("SAVE TO AMP?", line);
+    else if (v->layout == 9) mv_split("EXIT    EDITING?", line);
     else if (v->layout == 10 && !mustang_setting_at(v->set_model, 0, 0)) mv_split("NO SETTINGS", line);
     else if (v->layout == 2) mv_tempo(v, line);
     else mv_split(v->name[0] ? v->name : "PRESET", line);
@@ -292,7 +292,17 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         mv_tone(v, i);
         return;
     }
-    if (v->layout == 7 || v->layout == 9) { /* A or B: yes. C or D: no. */
+    if (v->layout == 9) { /* the same places as in the settings */
+        uint8_t can = i > 1 || v->swapped;
+        MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, i == 3 ? mv_colors[2] : MV_BLACK);
+        if (i != 3) mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 2, can ? MV_WHITE : MV_DARK);
+        if (!can) return;
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 13, i == 3 ? "STAY" : i == 2 ? "EXIT" : "SAVE", 2, i == 3 ? MV_BLACK : MV_WHITE, i == 3 ? mv_colors[2] : MV_BLACK);
+        if (i == 1) mv_center(x, MV_TILE_W, MV_TILE_Y + 32, "+EXIT", 2, MV_WHITE, MV_BLACK);
+        if (i == 2 && v->swapped) mv_center(x, MV_TILE_W, MV_TILE_Y + 36, "NO SAVE", 1, MV_WHITE, MV_BLACK);
+        return;
+    }
+    if (v->layout == 7) { /* A or B: yes. C or D: no. */
         if (i & 1) return;
         MV_FILL(x, MV_TILE_Y, 154, MV_TILE_H, i ? MV_BLACK : mv_colors[2]);
         if (i) mv_frame(x, MV_TILE_Y, 154, MV_TILE_H, 2, MV_WHITE);
@@ -448,6 +458,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
                     mv_favorite_look(&d->v, i) != mv_favorite_look(v, i)) mv_tile(v, i);
             } else if (link || tap || page || d->v.layout != v->layout ||
                 (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
+                 v->layout == 9 ? d->v.swapped != v->swapped :
                  v->layout && v->layout != 8 ? (i == 2 && d->v.previous != v->previous)
                            : (d->v.models[i] != v->models[i] ||
                               (((d->v.known ^ v->known) | ((d->v.on ^ v->on) & v->known)) & bit))))
