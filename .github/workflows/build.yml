@@ -48,7 +48,13 @@ jobs:
           ulimit -n 8192
           wineboot -i >/dev/null 2>&1 || true
           python3 tools/nexfoot.py check
-          python3 tools/nexfoot.py build --version "mmp-0.1.${{ github.run_number }}" --output dist/firmware.nexfoot --jobs "$(nproc)"
+          if ! python3 tools/nexfoot.py build --version "mmp-0.1.${{ github.run_number }}" --output dist/firmware.nexfoot --jobs "$(nproc)" > build.log 2>&1; then
+            cat build.log
+            echo "::error::$( (grep -iE 'error|overflow|exceed' build.log | tail -8; tail -12 build.log) | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          cat build.log
+          python3 -c "import zipfile; b = zipfile.ZipFile('dist/firmware.nexfoot').read('firmware.bin'); print('::notice::Program space left:', 0x48000 - len(b.rstrip(b'\xff')), 'of', 0x48000 - 0x2000, 'bytes')"
           python3 tools/nexfoot.py inspect dist/firmware.nexfoot
           python3 tools/ram_report.py "$(find "$NEXFOOT_WORKSPACE" -name sdk.elf | head -1)" | tee dist/ram.json
           cp "$NEXFOOT_WORKSPACE/cache/jl-sdk/cpu/bd19/tools/bd19loader.bin" dist/

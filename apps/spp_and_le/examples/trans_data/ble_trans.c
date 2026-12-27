@@ -7241,6 +7241,9 @@ static u8 md400_daw_app_valid(const struct md400_daw_app *app, u8 host)
 
 static u8 md400_daw_app_command(const u8 *payload, u8 len, u8 *reply, u8 *reply_len)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return MD400_NB_STATUS_UNSUPPORTED;
+    }
     struct md400_daw_app app;
     u8 host;
     int result;
@@ -7321,6 +7324,9 @@ static u8 md400_daw_combo_index(u8 mask)
 
 static void md400_daw_gesture(u8 event, u8 control)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     u8 combo;
 
     if (md400_daw_waiting) {
@@ -7368,6 +7374,9 @@ static void md400_daw_gesture(u8 event, u8 control)
 
 static void md400_daw_rotate(u8 encoder, u8 value, u8 event)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     u8 index;
     int delta;
 
@@ -7406,6 +7415,9 @@ static void md400_daw_rotate(u8 encoder, u8 value, u8 event)
 
 static void md400_daw_pedal_value(u8 value)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     value = md400_clip7(value);
     if (md400_pedal_seen && (value == md400_pedal_runtime_value)) {
         return;
@@ -7427,6 +7439,9 @@ static void md400_daw_reset_gestures(void)
 
 static void md400_daw_enter(void)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     u8 i;
 
     md400_daw_active = 1;
@@ -7451,6 +7466,9 @@ static void md400_daw_enter(void)
 
 static void md400_daw_leave(void)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     if (!md400_daw_active) {
         return;
     }
@@ -7468,6 +7486,9 @@ static void md400_daw_leave(void)
 
 static void md400_daw_host_lost(void)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     md400_daw_host_seen = 0;
     md400_daw_requested = 0;
     md400_daw_user_off = 0;
@@ -7500,6 +7521,9 @@ static void md400_daw_host_touch(void)
 
 static void md400_daw_timer_tick(void *priv)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     extern u8 md400_board_power_is_softoff(void);
 
     (void)priv;
@@ -8024,6 +8048,9 @@ void md400_mustang_view_get(mustang_view_t *view)
 /* Edit-key handling while a DAW host is present. Returns 1 if consumed. */
 static u8 md400_daw_edit_key(u8 event)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return 0;
+    }
     if (md400_daw_active) {
         if (event == MD400_EVENT_EDIT_SHORT && !md400_daw_waiting) {
             md400_daw_send_cc(MD400_DAW_CC_EDIT_SHORT, 0x7f);
@@ -8064,6 +8091,9 @@ static void md400_edit_key_event(u8 event)
 /* NanoBridge DAW_MODE (4E): ENABLE [HOST_ID]. Reply: ACTIVE PENDING. */
 static u8 md400_daw_nb_mode(const u8 *payload, u8 payload_len, u8 *reply, u8 *reply_len)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return MD400_NB_STATUS_UNSUPPORTED;
+    }
     if ((payload_len < 1) || (payload_len > 2) || (payload[0] > 1)) {
         return MD400_NB_STATUS_BAD_VALUE;
     }
@@ -8116,6 +8146,9 @@ static u8 md400_daw_nb_mode(const u8 *payload, u8 payload_len, u8 *reply, u8 *re
  * Reply: ACTIVE. A request with SEQ 0 gets no reply (fire and forget). */
 static u8 md400_daw_nb_update(const u8 *payload, u8 payload_len, u8 *reply, u8 *reply_len)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return MD400_NB_STATUS_UNSUPPORTED;
+    }
     u8 i = 0;
     u8 op;
     u16 color;
@@ -11246,6 +11279,9 @@ static int md400_nb_send_reply(u8 cmd, u8 seq, u8 status, const u8 *payload, u8 
  * the frame was a DAW_DRAW frame (handled or dropped). */
 static u8 md400_daw_draw_frame(const u8 *frame, u16 length)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return 0;
+    }
     if ((frame[0] != 0xF0) || (frame[length - 1] != 0xF7) || (frame[1] != 0x7D) ||
         (frame[2] != 'N') || (frame[3] != 'B') || (frame[4] != 0x01) ||
         ((frame[5] & 0x7f) != MD400_NB_CMD_DAW_DRAW)) {

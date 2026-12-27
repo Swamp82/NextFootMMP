@@ -36,6 +36,8 @@
 #define CONFIG_MD400_ENCODER_CC_ONLY_TEST           0
 #define CONFIG_MD400_USB_EARLY_START                1
 #define CONFIG_MD400_DISPLAY_ENABLE                 1
+/* The computer-controlled DAW view. Off: the Mustang screens need its program space. */
+#define CONFIG_MD400_DAW_ENABLE                     0
 #define CONFIG_MD400_SOFT_POWER_LATCH_ENABLE        1
 #define CONFIG_MD400_SOFT_POWER_LATCH_PORT          IO_PORTP_00
 #define CONFIG_MD400_SOFT_POWER_KEY_PORT            IO_PORTB_01

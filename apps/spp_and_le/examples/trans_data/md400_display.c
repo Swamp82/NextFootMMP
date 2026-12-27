@@ -3729,6 +3729,9 @@ static void md400_daw_ring_reset_nolock(void)
 
 u8 md400_display_daw_draw_push(const u8 *ops, u8 len)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return 0;
+    }
     u8 i;
 
     if (!ops || !len) {
@@ -4366,6 +4369,9 @@ static void md400_daw_canvas_drain(void)
 /* Draw pending DAW regions. Called from the refresh tick with drawing held. */
 static void md400_daw_tick(void)
 {
+    if (!CONFIG_MD400_DAW_ENABLE) {
+        return;
+    }
     u8 drained;
     u8 index;
     u8 screen;
