@@ -60,15 +60,15 @@ class Window:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.canvas = c = tk.Canvas(root, bg=BLACK, highlightthickness=0, width=width, height=height)
         c.place(x=0, y=0)
-        size = int(170 * k)
+        size = int(118 * k)
         self.logo = tk.PhotoImage(data=b"P5 %d %d 255\n" % (size, size) + logo_gray(size))
         root.iconphoto(True, self.logo)
-        c.create_image(int(28 * k), int(20 * k), image=self.logo, anchor="nw")
-        self.text(230, 26, "SWAMP GUITAR GEAR", 27, WHITE, bold=True)
-        self.text(230, 72, "Firmware updater for the Nexfoot and Mustang Micro Plus", 11, GRAY)
-        self.version = self.text(230, 94, "", 11, COLORS[0], bold=True)
+        c.create_image(int(28 * k), int(22 * k), image=self.logo, anchor="nw")
+        self.text(170, 18, "SWAMP GUITAR GEAR", 11, GRAY, bold=True)
+        self.text(168, 36, "Fender Mustang Micro Plus\nRemote Controller", 27, WHITE, bold=True)
+        self.version = self.text(170, 134, "", 11, COLORS[0], bold=True)
         edge = tk.Frame(root, bg=COLORS[0])  # far from INSTALL
-        edge.place(x=int((WIDTH - 158) * k), y=int(94 * k), width=int(130 * k), height=int(26 * k))
+        edge.place(x=int((WIDTH - 158) * k), y=int(132 * k), width=int(130 * k), height=int(26 * k))
         self.donate = tk.Button(edge, text="Donate with PayPal", font=self.font(9, True), fg=WHITE, bg=BLACK,
                                 activeforeground=BLACK, activebackground=COLORS[0], relief="flat", bd=0,
                                 cursor="hand2", command=donate)
@@ -77,8 +77,8 @@ class Window:
         self.steps = []
         for i, name in enumerate(STEPS):
             x = 28 + i * 178
-            self.steps.append((c.create_rectangle(*self.at(x, 212, x + 170, 242), width=max(1, int(2 * k))),
-                               c.create_text(*self.at(x + 85, 227), text=name, font=self.font(10, True))))
+            self.steps.append((c.create_rectangle(*self.at(x, 220, x + 170, 248), width=max(1, int(2 * k))),
+                               c.create_text(*self.at(x + 85, 234), text=name, font=self.font(10, True))))
         self.title = self.text(28, 264, "", 18, WHITE, bold=True)
         self.body = self.text(28, 304, "", 11, "#d8d8d8")
         self.text(28, HEIGHT - 24, "Unofficial firmware, not from LIVTRA or Fender. Use it at your own risk.", 8, GRAY)
@@ -105,20 +105,20 @@ class Window:
         k, c = self.k, self.canvas
         self.tick += 1
         for i, bar in enumerate(self.bars):
-            high = 7 + 26 * abs(math.sin(i * 0.55) * math.cos(i * 0.21 + 1))
+            high = 5 + 17 * abs(math.sin(i * 0.55) * math.cos(i * 0.21 + 1))
             if self.done is None:
                 if self.stage < 3:
                     high *= 0.65 + 0.35 * math.sin(self.tick * 0.14 - i * 0.35)
                 lit = True
             else:
                 lit = i < self.done * BARS
-            x = 232 + i * 10.4
-            c.coords(bar, *[int(p * k) for p in (x, 157 - high, x + 7, 157 + high)])
+            x = 28 + i * 14.8
+            c.coords(bar, *[int(p * k) for p in (x, 187 - high, x + 9, 187 + high)])
             c.itemconfig(bar, fill=COLORS[i * 4 // BARS] if lit else DARK)
 
     # Called from the worker thread, through the queue. ------------------------------------------
     def set_version(self, version):
-        self.calls.put(lambda: self.canvas.itemconfig(self.version, text=f"Version {version}"))
+        self.calls.put(lambda: self.canvas.itemconfig(self.version, text=f"Nexfoot firmware {version}"))
 
     def show(self, stage, title, body="", buttons=()):
         self.calls.put(lambda: self._show(stage, title, body, buttons))
