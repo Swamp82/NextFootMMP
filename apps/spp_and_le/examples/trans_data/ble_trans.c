@@ -7706,10 +7706,13 @@ static void md400_mustang_edit_gesture(u8 event, u8 control)
     }
 }
 
-/* EDIT, or holding D again: ask only if an effect was swapped. */
+/* EDIT, or holding D again: from the settings back to the effects, then
+ * ask only if something was changed. */
 static void md400_mustang_swap_done(void)
 {
-    if (md400_mustang_tone == 3) {
+    if ((md400_mustang_tone == 2) && trans_mustang_in_settings()) {
+        trans_mustang_settings(MUSTANG_NONE);
+    } else if (md400_mustang_tone == 3) {
         md400_mustang_tone = 2; /* back to the effects */
     } else {
         md400_mustang_tone = trans_mustang_is_swapped() ? 3 : 0;
@@ -7788,7 +7791,11 @@ static void md400_mustang_gesture(u8 event, u8 control)
     if ((event != MD400_EVENT_ENCODER_SHORT) || (control < 1) || (control > MD400_ENCODER_COUNT)) {
         return;
     }
-    if (!md400_mustang_layout || md400_mustang_tone) {
+    if ((md400_mustang_tone == 2) && trans_mustang_in_settings()) {
+        trans_mustang_settings_press(control - 1);
+    } else if ((md400_mustang_tone == 2) && trans_mustang_settings(control - 1)) {
+        /* the settings of that effect; one without a known name is switched instead */
+    } else if (!md400_mustang_layout || md400_mustang_tone) {
         trans_mustang_toggle(control - 1);
     } else if (md400_mustang_layout == 2) {
         md400_mustang_knob = 0;
@@ -7834,7 +7841,9 @@ static void md400_mustang_rotate(u8 encoder, u8 value, u8 event)
     }
     if (md400_mustang_tone && !md400_mustang_tapping) {
         md400_mustang_knob = 0;
-        if (md400_mustang_tone == 2) {
+        if ((md400_mustang_tone == 2) && trans_mustang_in_settings()) {
+            trans_mustang_setting(index, delta);
+        } else if (md400_mustang_tone == 2) {
             trans_mustang_swap(index, delta);
         } else {
             trans_mustang_dial(MUSTANG_DIAL_TONE + index, delta);
@@ -7909,6 +7918,9 @@ void md400_mustang_view_get(mustang_view_t *view)
     u8 leds = 0;
     u8 blink = 0;
 
+    if (md400_mustang_tone != 2) {
+        trans_mustang_settings(MUSTANG_NONE);
+    }
     trans_mustang_view(view);
     if (pages < lowest) {
         lowest = (u8)pages;
@@ -7928,7 +7940,7 @@ void md400_mustang_view_get(mustang_view_t *view)
             md400_mustang_tone = 0; /* another preset was chosen on the amp */
         }
     }
-    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? 8 : 3) :
+    view->layout = view->quiet ? 6 : md400_mustang_tapping ? 2 : (md400_mustang_editing == 2) ? 7 : md400_mustang_editing ? 5 : md400_mustang_tone ? ((md400_mustang_tone == 3) ? 9 : (md400_mustang_tone == 2) ? (view->set_model ? 10 : 8) : 3) :
                    (md400_mustang_layout == 2) ? 4 : md400_mustang_layout;
     memcpy(view->favorites, md400_mustang_editing ? md400_mustang_draft : md400_mustang_favorites,
            sizeof(view->favorites));
@@ -7949,6 +7961,13 @@ void md400_mustang_view_get(mustang_view_t *view)
     }
     if ((view->link == MUSTANG_LINK_READY) && (!view->layout || (view->layout == 3) || (view->layout == 8))) {
         blink = mustang_present(view);
+        md400_mustang_blink_on = view->on;
+    } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 10)) {
+        u8 i = 0; /* only the switch that turns this effect on or off */
+        while (view->set_model > mustang_model_first[i + 1]) {
+            i++;
+        }
+        blink = mustang_present(view) & BIT(i);
         md400_mustang_blink_on = view->on;
     } else if ((view->link == MUSTANG_LINK_READY) && (view->layout == 2) && view->delay_ms) {
         blink = BIT(2); /* the tempo being tapped */

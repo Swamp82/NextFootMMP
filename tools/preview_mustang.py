@@ -15,7 +15,7 @@ SOURCE = ROOT / "apps/spp_and_le/examples/trans_data"
 MAIN = r"""
 static uint8_t tone_known = 0x3f, tone_none, db; static int16_t tones[4] = {60, 52, 48, 40};
 static uint8_t models[4]; static uint8_t muted, tuner; static uint8_t favs[4] = {0, 41, 99, 255}, edit = 255, note, failed; static char names[100][16];
-static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
+static uint8_t sm, sp; static uint8_t dial, eq = 0xff, lit = 0xff, none; static uint16_t ms;
 static void save(const char *file)
 {
     FILE *f = fopen(file, "wb"); int i;
@@ -32,9 +32,9 @@ static void show(const char *file, mustang_drawn_t *d, uint8_t link, uint8_t lay
     mustang_view_t v;
     mustang_drawn_t fresh; static u16 kept[320 * 176];
     memset(&v, 0, sizeof(v)); memset(&fresh, 0, sizeof(fresh));
-    v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
+    v.set_model = sm; v.set_page = sp; v.link = link; v.layout = layout; v.preset = preset; v.pending = pending;
     v.known = known; v.on = on; v.previous = previous; strncpy(v.name, name, 16);
-    v.dial = dial; v.dial_known = layout == 3 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
+    v.dial = dial; v.dial_known = layout == 3 || layout == 10 ? tone_known : dial == 1 ? 1 : 3; v.dial_none = tone_none; v.reverb_db = db; memcpy(v.dials + 2, tones, sizeof(tones)); v.eq = eq; v.tap_lit = lit; v.tap_none = none; v.delay_ms = ms; memcpy(v.favorites, favs, 4); v.favorite_edit = edit; v.favorite_note = note; v.favorite_failed = failed; v.names = (const char (*)[16])names; memcpy(v.models, models, 4); v.muted = muted; v.tuner_on = tuner; v.dials[0] = 65; v.dials[1] = -255;
     mustang_view_paint(d, &v, 3, 0);
     /* Updating in place must look the same as a full repaint. */
     memcpy(kept, screen, sizeof(screen)); memset(screen, 0x55, sizeof(screen));
@@ -102,6 +102,14 @@ int main(void)
     show("985-change.ppm", &d, 2, 8, 41, 0, 15, 11, 0, "SURF    TWANG   ");
     models[2] = 18; show("986-changed.ppm", &d, 2, 8, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("986a-ask.ppm", &d, 2, 9, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+    { static const int16_t sets[4][4] = {{40, 46, -120, 32}, {120, 70, 40, 90}, {1000, 0, 0, 0}, {40, 45, 60, 0}}; int16_t kept[4]; uint8_t known = tone_known, none = tone_none; tone_none = 0;
+      memcpy(kept, tones, 8);
+      sm = 19; memcpy(tones, sets[0], 8); show("986b-tape.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+      sm = 20; sp = 0; memcpy(tones, sets[3], 8); show("986c-mod1.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+      sp = 1; memcpy(tones, sets[1], 8); show("986d-mod2.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+      sp = 2; memcpy(tones, sets[2], 8); show("986e-mod3.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+      sm = 8; sp = 0; tone_known = 0; show("986f-comp.ppm", &d, 2, 10, 41, 0, 15, 15, 0, "SURF    TWANG   ");
+      sm = 0; tone_known = known; tone_none = none; memcpy(tones, kept, 8); show("986g-back.ppm", &d, 2, 8, 41, 0, 15, 15, 0, "SURF    TWANG   "); }
     show("987-tone.ppm", &d, 2, 3, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     show("988-back.ppm", &d, 2, 0, 41, 0, 15, 15, 0, "SURF    TWANG   ");
     if (outside) printf("%d pixels outside the screen\n", outside);

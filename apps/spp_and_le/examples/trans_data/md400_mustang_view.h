@@ -166,10 +166,24 @@ static void mv_name(const mustang_view_t *v)
     else if (v->layout == 6) mv_split(v->tuner_on ? "TUNER ONSEE AMP" : v->muted ? "MUTED" : "ONE     MOMENT", line);
     else if (v->layout == 7) mv_split("SAVE    CHANGES?", line);
     else if (v->layout == 9) mv_split("SAVE TO AMP?", line);
+    else if (v->layout == 10 && !mustang_setting_at(v->set_model, 0, 0)) mv_split("NO SETTINGS", line);
     else if (v->layout == 2) mv_tempo(v, line);
     else mv_split(v->name[0] ? v->name : "PRESET", line);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 8, line[0], 8, 4, ink, MV_BLACK);
     MV_TEXT(MV_NAME_X, MV_BOX_Y + 45, line[1], 8, 4, ink, MV_BLACK);
+}
+
+/* A setting's value as the screen has it, and how far its bar goes in hundredths. */
+static uint8_t mv_setting(char *to, int value, uint8_t unit, int *bar)
+{
+    uint8_t n;
+    int low = mustang_units[unit].min;
+    *bar = (value - low) * 100 / (mustang_units[unit].max - low);
+    if (unit == MUSTANG_UNIT_S) return mv_count(to, (uint16_t)(value < 0 ? 0 : value * 10)); /* ms */
+    if (unit != MUSTANG_UNIT_HZ || value >= 1000) return mv_tenths(to, unit == MUSTANG_UNIT_HZ ? value / 10 : value);
+    n = mv_count(to, (uint16_t)(value < 0 ? 0 : value / 100));
+    to[n++] = '.'; to[n++] = (char)('0' + value / 10 % 10); to[n++] = (char)('0' + value % 10);
+    return n;
 }
 
 /* A tone knob's value and bar, drawn over the old ones so turning doesn't flicker. */
@@ -177,11 +191,14 @@ static void mv_tone(const mustang_view_t *v, uint8_t i)
 {
     uint16_t x = (uint16_t)(i * 80 + 3), full = MV_TILE_W - 16, bar = 0;
     uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i), bit = (uint8_t)(1u << dial), n = 2, at;
-    char number[5], text[6] = "     ";
+    char number[6], text[6] = "     ";
     int value = v->dials[dial];
+    uint8_t at_set = v->layout == 10 ? mustang_setting_at(v->set_model, v->set_page, i) : 0;
+    if (v->layout == 10 && !at_set) return;
     if (v->dial_known & bit) {
-        n = mv_tenths(number, value);
-        if (dial == MUSTANG_DIAL_REVERB && v->reverb_db) value = (value - MUSTANG_REVERB_DB_MIN) / 3;
+        if (at_set) n = mv_setting(number, value, mustang_settings[at_set - 1].unit, &value);
+        else n = mv_tenths(number, value);
+        if (!at_set && dial == MUSTANG_DIAL_REVERB && v->reverb_db) value = (value - MUSTANG_REVERB_DB_MIN) / 3;
         bar = (uint16_t)(value <= 0 ? 0 : value >= 100 ? full : value * full / 100);
     } else if (v->dial_none & bit) {
         n = 3; memcpy(number, "N/A", 3);
@@ -250,11 +267,13 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
         mv_center(x, MV_TILE_W, MV_TILE_Y + 21, "TAP", 2, ink, fill);
         return;
     }
-    if (v->layout == 3) {
+    if (v->layout == 3 || v->layout == 10) {
         static const char *const tones[4] = {"BASS", "MIDDLE", "TREBLE", "REVERB"};
+        uint8_t at = v->layout == 10 ? mustang_setting_at(v->set_model, v->set_page, i) : 0;
+        if (v->layout == 10 && !at) { MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, MV_BLACK); return; }
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, MV_BLACK);
         mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, mv_colors[i]);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 7, tones[i], 2, mv_colors[i], MV_BLACK);
+        mv_center(x, MV_TILE_W, MV_TILE_Y + 7, at ? mustang_settings[at - 1].label : tones[i], 2, mv_colors[i], MV_BLACK);
         mv_tone(v, i);
         return;
     }
@@ -337,6 +356,18 @@ static void mustang_welcome_paint(uint8_t step)
     }
 }
 
+/* "TAPE DELAY     1/2" */
+static void mv_settings_title(const mustang_view_t *v)
+{
+    char text[19] = "                  ";
+    const char *top = mustang_models[v->set_model - 1].top, *bottom = mustang_models[v->set_model - 1].bottom;
+    uint8_t n = mv_length(top), pages = mustang_setting_pages(v->set_model);
+    memcpy(text, top, n);
+    memcpy(text + n + 1, bottom, mv_length(bottom));
+    if (pages > 1) { text[15] = (char)('1' + v->set_page); text[16] = '/'; text[17] = (char)('0' + pages); }
+    MV_TEXT(8, 5, text, 18, 2, mv_colors[0], MV_BLACK);
+}
+
 /* Paints only what changed since the last call. Set d->valid to 0 to repaint all. */
 static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint8_t dots, uint8_t red)
 {
@@ -345,15 +376,17 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     uint8_t was = d->v.preset, is = v->preset;
     uint8_t area = (d->v.layout >= 6 || v->layout >= 6) && d->v.layout != v->layout; /* the tiles make way for a message */
     uint8_t quiet = area || (v->layout == 6 && (d->v.muted != v->muted || d->v.tuner_on != v->tuner_on));
-    uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout >= 8 ? 2 : 0;
-    uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout >= 8 ? 2 : 0;
+    uint8_t head = v->layout == 5 || v->layout == 7 ? 1 : v->layout == 10 ? 3 : v->layout >= 8 ? 2 : 0;
+    uint8_t head_was = d->v.layout == 5 || d->v.layout == 7 ? 1 : d->v.layout == 10 ? 3 : d->v.layout >= 8 ? 2 : 0;
+    uint8_t page = v->layout == 10 && (d->v.set_model != v->set_model || d->v.set_page != v->set_page);
     uint8_t tap = (d->v.layout == 2) != (v->layout == 2) || (v->layout == 2 && d->v.tap_none != v->tap_none);
 
     if (all) {
         MV_FILL(0, 0, 320, 176, MV_BLACK);
         mv_frame(MV_BOX_X, MV_BOX_Y, MV_BOX_W, MV_BOX_H, MV_LINE, MV_WHITE);
     }
-    if (all || head != head_was)
+    if (head == 3) { if (all || page || head_was != 3) mv_settings_title(v); }
+    else if (all || head != head_was)
         MV_TEXT(8, 5, head == 1 ? "EDIT FAVOURITES   " : head ? "CHANGE EFFECTS    " : "MUSTANG MICRO PLUS", 18, 2,
                 head ? mv_colors[0] : MV_GRAY, MV_BLACK);
     if (link) MV_TEXT(244, 5, "BT", 2, 2, v->link == MUSTANG_LINK_READY ? MV_WHITE : MV_DARK, MV_BLACK);
@@ -370,7 +403,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
         uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));
     }
-    if (link || was != is || tap || quiet || (v->layout == 2 && d->v.delay_ms != v->delay_ms) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
+    if (link || was != is || tap || quiet || page || (v->layout == 2 && d->v.delay_ms != v->delay_ms) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
         (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq ||
                      memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
@@ -390,14 +423,14 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     } else {
         for (i = 0; i < 4; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
-            if (!link && v->layout == 3 && d->v.layout == 3) {
+            if (!link && !page && (v->layout == 3 || v->layout == 10) && d->v.layout == v->layout) {
                 uint8_t dial = (uint8_t)(MUSTANG_DIAL_TONE + i);
                 if (d->v.dials[dial] != v->dials[dial] || d->v.reverb_db != v->reverb_db ||
                     (((d->v.dial_known ^ v->dial_known) | (d->v.dial_none ^ v->dial_none)) >> dial & 1)) mv_tone(v, i);
             } else if (!link && (v->layout == 4 || v->layout == 5) && d->v.layout == v->layout) {
                 if (d->v.favorites[i] != v->favorites[i] || d->v.names_rev != v->names_rev ||
                     mv_favorite_look(&d->v, i) != mv_favorite_look(v, i)) mv_tile(v, i);
-            } else if (link || tap || d->v.layout != v->layout ||
+            } else if (link || tap || page || d->v.layout != v->layout ||
                 (v->layout == 2 ? (d->v.tap_lit != v->tap_lit && (i == v->tap_lit || i == d->v.tap_lit)) :
                  v->layout && v->layout != 8 ? (i == 2 && d->v.previous != v->previous)
                            : (d->v.models[i] != v->models[i] ||

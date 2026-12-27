@@ -105,6 +105,8 @@ enum {
     MUSTANG_SEND_TEMPO_READ,
     MUSTANG_SEND_SWAP,
     MUSTANG_SEND_SAVE,
+    MUSTANG_SEND_SETTING,
+    MUSTANG_SEND_SETTING_READ,
 };
 
 enum { /* reply parser */
@@ -124,7 +126,8 @@ typedef struct {
     uint8_t layout;   /* footswitches: 0 effects, 1 presets, 2 tap tempo; 3: tiles show the tone knobs;
                        * 4 favorites, 5 editing them,
                        * 6 tuner and mute, 7 asking whether to save the favorites,
-                       * 8 effects, with knobs that swap them, 9 asking whether to save them */
+                       * 8 effects, with knobs that swap them, 9 asking whether to save them,
+                       * 10 the settings of one effect, shown as dials 2 to 5 */
     uint8_t preset;   /* zero-based, or MUSTANG_NONE */
     uint8_t pending;  /* the amp has not confirmed the preset yet */
     uint8_t known;    /* bit per effect: state reported */
@@ -146,7 +149,9 @@ typedef struct {
     uint8_t favorite_edit;   /* the one last turned while editing, or MUSTANG_NONE */
     uint8_t favorite_note;   /* bit per favorite: just stored */
     uint8_t favorite_failed; /* ... but could not be saved */
-    uint8_t swapped;         /* an effect was swapped and not saved */
+    uint8_t swapped;         /* an effect or its settings changed and not saved */
+    uint8_t set_model;       /* model whose settings are open, plus one, or 0 */
+    uint8_t set_page;
     uint8_t save;            /* 1 saving to the amp, 2 saved, 3 not saved */
     uint8_t quiet;           /* tuner and mute asked for */
     uint8_t muted;           /* the volume is down */
@@ -237,6 +242,18 @@ typedef struct {
     uint8_t save;           /* as in the view */
     uint8_t save_sent;
     uint32_t save_ms;
+    uint8_t set_open;       /* the settings of one effect are on screen */
+    uint8_t set_effect;
+    uint8_t set_model;      /* as in models[] */
+    uint8_t set_page;       /* four at a time */
+    uint8_t set_turn;       /* next page, once every change has gone out */
+    uint8_t set_known;      /* bit per setting on this page, as for the dials */
+    uint8_t set_pending;
+    uint8_t set_check;
+    uint8_t set_ask;
+    uint8_t set_tries;
+    int16_t set_values[4];
+    uint32_t set_ms;
     uint32_t swap_ms;
     uint32_t models_ms;
     uint8_t *window;        /* caller's MUSTANG_WINDOW bytes, or 0: no effect names */
@@ -296,6 +313,99 @@ static const int16_t mustang_dial_step[MUSTANG_DIALS] = {2, 5, 2, 2, 2, 2};
 static const int16_t mustang_dial_min[MUSTANG_DIALS] = {0, -400, 0, 0, 0, 0};
 static const int16_t mustang_dial_max[MUSTANG_DIALS] = {100, MUSTANG_VOLUME_MAX, 100, 100, 100, 100};
 #define MUSTANG_REVERB_DB_MIN (-300) /* the modulated hall: -30 to 0 dB */
+
+/* What each effect's knobs are called, by the amp and on screen, and their units. */
+enum { MUSTANG_UNIT_R = 0, MUSTANG_UNIT_FB, MUSTANG_UNIT_DB, MUSTANG_UNIT_WET, MUSTANG_UNIT_EQ, MUSTANG_UNIT_HZ, MUSTANG_UNIT_S };
+#define MUSTANG_SETTINGS 9 /* the most any effect has */
+static const struct { const char *id, *label; uint8_t unit; } mustang_settings[] = {
+    {"gain", "GAIN", MUSTANG_UNIT_R},
+    {"level", "LEVEL", MUSTANG_UNIT_R},
+    {"lowtone", "BASS", MUSTANG_UNIT_R},
+    {"midtone", "MIDDLE", MUSTANG_UNIT_R},
+    {"hightone", "TREBLE", MUSTANG_UNIT_R},
+    {"tone", "TONE", MUSTANG_UNIT_R},
+    {"outputlevel", "OUTPUT", MUSTANG_UNIT_DB},
+    {"mix", "MIX", MUSTANG_UNIT_R},
+    {"treble", "TREBLE", MUSTANG_UNIT_R},
+    {"output", "OUTPUT", MUSTANG_UNIT_R},
+    {"octdown", "OCT DN", MUSTANG_UNIT_R},
+    {"octup", "OCT UP", MUSTANG_UNIT_R},
+    {"sensitivity", "SENS", MUSTANG_UNIT_R},
+    {"threshold", "THRESH", MUSTANG_UNIT_R},
+    {"dampingcoef", "DAMP", MUSTANG_UNIT_R},
+    {"ratehz", "RATE", MUSTANG_UNIT_HZ},
+    {"depth", "DEPTH", MUSTANG_UNIT_R},
+    {"wetlvl", "LEVEL", MUSTANG_UNIT_R},
+    {"lrphase", "PHASE", MUSTANG_UNIT_R},
+    {"fdbklvl", "FEEDBK", MUSTANG_UNIT_FB},
+    {"feedbacklvl", "FEEDBK", MUSTANG_UNIT_FB},
+    {"intensity", "DEPTH", MUSTANG_UNIT_R},
+    {"delaytime", "TIME", MUSTANG_UNIT_S},
+    {"dlytime", "TIME", MUSTANG_UNIT_S},
+    {"time", "TIME", MUSTANG_UNIT_S},
+    {"feedback", "FEEDBK", MUSTANG_UNIT_FB},
+    {"wowlevel", "WOW", MUSTANG_UNIT_R},
+    {"chase", "CHASE", MUSTANG_UNIT_R},
+    {"fblowcut", "LO CUT", MUSTANG_UNIT_R},
+    {"fbhighcut", "HI CUT", MUSTANG_UNIT_R},
+    {"modratehz", "MOD HZ", MUSTANG_UNIT_HZ},
+    {"moddepth", "MOD DP", MUSTANG_UNIT_R},
+    {"panratehz", "PAN HZ", MUSTANG_UNIT_HZ},
+    {"pandepth", "PAN DP", MUSTANG_UNIT_R},
+    {"decay", "DECAY", MUSTANG_UNIT_R},
+    {"dwell", "DWELL", MUSTANG_UNIT_R},
+    {"wetlvl", "LEVEL", MUSTANG_UNIT_WET},
+    {"low", "LOW", MUSTANG_UNIT_EQ},
+    {"lowmid", "LO-MID", MUSTANG_UNIT_EQ},
+    {"mid", "MID", MUSTANG_UNIT_EQ},
+    {"highmid", "HI-MID", MUSTANG_UNIT_EQ},
+    {"high", "HIGH", MUSTANG_UNIT_EQ},
+    {"gain", "GAIN", MUSTANG_UNIT_EQ},
+};
+/* Per 1.0 as the amp stores it, and limits: 0 to 1; feedback, kept short of running away; dB; seconds in hundredths. */
+static const struct { int16_t scale, min, max; } mustang_units[] = {
+    {100, 0, 100}, {100, 0, 90}, {10, -240, 0}, {10, -300, 0}, {10, -120, 120}, {100, 10, 1000}, {100, 3, 150},
+};
+/* Per model: places in mustang_settings plus one. */
+static const uint8_t mustang_model_settings[MUSTANG_MODELS][MUSTANG_SETTINGS] = {
+    {1, 2, 3, 4, 5},
+    {1, 6, 7, 8},
+    {1, 9, 10},
+    {1, 6, 7},
+    {1, 2},
+    {1, 6, 7},
+    {11, 12, 2},
+    {0}, /* the compressor only has numbered presets */
+    {13, 10},
+    {38, 39, 40, 41, 42, 43},
+    {2, 14, 15},
+    {16, 17, 18},
+    {16, 17, 18, 20, 19},
+    {16, 17, 18, 21},
+    {16, 17, 18, 20},
+    {16, 18},
+    {16, 22},
+    {23, 26, 8},
+    {24, 26, 37, 27},
+    {24, 26, 8, 29, 30, 31, 32, 33, 34},
+    {25, 26, 2, 28},
+    {35, 36, 6, 18},
+    {35, 36, 6, 18},
+    {35, 36, 6, 18},
+    {35, 36, 6, 37, 17, 16},
+};
+
+/* Place in mustang_settings plus one, or 0 if that knob has nothing to do. */
+static inline uint8_t mustang_setting_at(uint8_t model, uint8_t page, uint8_t knob)
+{
+    uint8_t i = (uint8_t)(page * 4 + knob);
+    return model && model <= MUSTANG_MODELS && knob < 4 && i < MUSTANG_SETTINGS ? mustang_model_settings[model - 1][i] : 0;
+}
+
+static inline uint8_t mustang_setting_pages(uint8_t model)
+{
+    return (uint8_t)(1 + (mustang_setting_at(model, 1, 0) != 0) + (mustang_setting_at(model, 2, 0) != 0));
+}
 
 static inline void mustang_reset(mustang_t *s, uint32_t now)
 {
@@ -363,6 +473,7 @@ static inline void mustang_models_forget(mustang_t *s)
     s->doc_step = 8; /* one that is arriving is for the old preset */
     s->doc_left = 0;
     s->swap_pending = s->swap_wait = s->swapped = 0;
+    s->set_open = s->set_pending = s->set_check = s->set_ask = 0;
     if (s->save == 1 && !s->save_sent) s->save = 0; /* it was for the old preset */
 }
 
@@ -384,6 +495,60 @@ static inline void mustang_swap(mustang_t *s, uint8_t effect, int clicks, uint32
     s->models[effect] = model;
     s->swap_pending |= (uint8_t)(1u << effect);
     s->swap_ms = now;
+    s->swapped = 1;
+}
+
+/* Bit per knob that has a setting on this page. */
+static inline uint8_t mustang_setting_bits(const mustang_t *s)
+{
+    uint8_t i, bits = 0;
+    for (i = 0; i < 4; ++i) if (mustang_setting_at(s->set_model, s->set_page, i)) bits |= (uint8_t)(1u << i);
+    return bits;
+}
+
+/* Ask the amp for everything on this page. */
+static inline void mustang_settings_read(mustang_t *s)
+{
+    s->set_known = s->set_pending = s->set_check = s->set_tries = s->set_turn = 0;
+    memset(s->set_values, 0, sizeof(s->set_values));
+    s->set_ask = mustang_setting_bits(s);
+}
+
+/* The settings of the effect in one place, or MUSTANG_NONE to close them. Returns 1 if they opened. */
+static inline uint8_t mustang_settings_open(mustang_t *s, uint8_t effect)
+{
+    if (effect >= MUSTANG_EFFECTS) { s->set_open = s->set_ask = s->set_turn = 0; return 0; } /* changes still go out */
+    if (s->quiet || s->set_pending || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE ||
+        !s->models[effect] || s->models[effect] > MUSTANG_MODELS) return 0;
+    s->set_effect = effect;
+    s->set_model = s->models[effect];
+    s->set_page = 0;
+    s->set_open = 1;
+    mustang_settings_read(s);
+    return 1;
+}
+
+static inline void mustang_setting(mustang_t *s, uint8_t knob, int clicks)
+{
+    uint8_t at = mustang_setting_at(s->set_model, s->set_page, knob), bit = (uint8_t)(1u << knob), unit;
+    int from, to, top, low, step;
+    if (!s->set_open || !at || s->quiet || !(s->set_known & bit) || s->set_turn || s->save == 1 ||
+        s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
+    unit = mustang_settings[at - 1].unit;
+    from = s->set_values[knob];
+    if (unit == MUSTANG_UNIT_HZ) step = from < 100 ? 2 : from < 300 ? 10 : 25;
+    else if (unit == MUSTANG_UNIT_S) step = clicks > 1 || clicks < -1 ? 2 : 1;
+    else step = unit <= MUSTANG_UNIT_FB ? 2 : 5;
+    if (step == 5 && clicks > 2) clicks = 2; /* at most 1 dB louder at a time */
+    /* A preset may go beyond these limits: keep what it has. */
+    top = mustang_units[unit].max > from ? mustang_units[unit].max : from;
+    low = mustang_units[unit].min < from ? mustang_units[unit].min : from;
+    to = from + clicks * step;
+    if (to > top) to = top;
+    if (to < low) to = low;
+    if (to == from) return;
+    s->set_values[knob] = (int16_t)to;
+    s->set_pending |= bit;
     s->swapped = 1;
 }
 
@@ -450,6 +615,14 @@ static inline void mustang_toggle(mustang_t *s, uint8_t effect)
 {
     if (effect < MUSTANG_EFFECTS && mustang_shown(s) < MUSTANG_PRESETS)
         mustang_effect(s, effect, !((s->effect_on >> effect) & 1));
+}
+
+/* While the settings are open, the effect's own switch turns it on or off and the others turn the page. */
+static inline void mustang_settings_press(mustang_t *s, uint8_t knob)
+{
+    if (!s->set_open) return;
+    if (knob == s->set_effect) mustang_toggle(s, knob);
+    else if (mustang_setting_pages(s->set_model) > 1) s->set_turn = 1;
 }
 
 /* A knob turned by some clicks. Ignored until the amp has reported the value,
@@ -687,6 +860,7 @@ static inline uint8_t mustang_save_packet(const mustang_t *s, uint8_t *out)
 /* The new effect comes with its own settings. */
 static inline void mustang_swapped(mustang_t *s, uint8_t effect)
 {
+    if (s->set_open && effect == s->set_effect) mustang_settings_read(s);
     s->read_pending |= (uint16_t)(1u << effect);
     if (effect == 3) {
         uint8_t bit = 1u << MUSTANG_DIAL_REVERB;
@@ -722,6 +896,14 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     uint8_t i;
 
     s->sending = MUSTANG_SEND_NOTHING;
+    if ((s->set_open || s->set_pending) && s->models[s->set_effect] != s->set_model) { /* that effect is gone */
+        mustang_settings_open(s, MUSTANG_NONE);
+        s->set_pending = 0;
+    }
+    if (s->set_turn && !s->set_pending) {
+        s->set_page = (uint8_t)((s->set_page + 1) % mustang_setting_pages(s->set_model));
+        mustang_settings_read(s);
+    }
     if (s->save == 1 && now - s->save_ms >= MUSTANG_SAVE_MS) { s->save = 3; s->save_ms = now; }
     else if (s->save > 1 && now - s->save_ms >= MUSTANG_SAVE_SHOW_MS) s->save = 0;
     if (s->eq_turned) { s->eq_turned = 0; s->eq_ms = now; }
@@ -793,6 +975,17 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             }
         }
     }
+    if (now - s->set_ms >= MUSTANG_DIAL_GAP_MS) {
+        for (i = 0; i < 4; ++i) {
+            uint8_t at = mustang_setting_at(s->set_model, s->set_page, i);
+            if (!(s->set_pending & (1u << i)) || !at) continue;
+            s->sending = MUSTANG_SEND_SETTING;
+            s->sending_arg = i;
+            s->set_pending &= (uint8_t)~(1u << i);
+            return mustang_set_packet(mustang_nodes[s->set_effect], mustang_settings[at - 1].id,
+                                      mustang_float(s->set_values[i], (uint32_t)mustang_units[mustang_settings[at - 1].unit].scale), out);
+        }
+    }
     if (s->delay_pending) {
         s->sending = MUSTANG_SEND_DELAY;
         s->delay_pending = 0;
@@ -800,7 +993,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
     }
     /* After everything that belongs in the preset has gone out. */
     if (s->save == 1 && !s->save_sent && !s->swap_pending && !s->swap_wait && !s->effect_pending &&
-        !s->dial_pending && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
+        !s->dial_pending && !s->set_pending && !s->quiet && !s->muted && !s->resume && s->slot < MUSTANG_PRESETS && mustang_name_length(s)) {
         s->sending = MUSTANG_SEND_SAVE;
         return mustang_save_packet(s, out);
     }
@@ -809,6 +1002,24 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
             s->sending = MUSTANG_SEND_DELAY_READ;
             s->sending_arg = i;
             return mustang_ask_packet("delay", mustang_times[i], out);
+        }
+    }
+    if (s->set_check && !s->set_pending && now - s->set_ms >= MUSTANG_DIAL_CHECK_MS) {
+        if (s->set_open) s->set_ask |= s->set_check;
+        s->set_check = 0;
+    }
+    if (s->set_open && !s->swap_pending && !s->swap_wait) { /* a new effect has to be in place first */
+        if (!s->set_ask && !s->set_check && s->set_known != mustang_setting_bits(s) &&
+            s->set_tries < MUSTANG_READ_TRIES && now - s->set_ms >= MUSTANG_READ_MS) {
+            s->set_tries++;
+            s->set_ask = (uint8_t)(mustang_setting_bits(s) & ~s->set_known);
+        }
+        for (i = 0; i < 4; ++i) {
+            uint8_t at = mustang_setting_at(s->set_model, s->set_page, i);
+            if (!(s->set_ask & (1u << i)) || !at) continue;
+            s->sending = MUSTANG_SEND_SETTING_READ;
+            s->sending_arg = i;
+            return mustang_ask_packet(mustang_nodes[s->set_effect], mustang_settings[at - 1].id, out);
         }
     }
     if (s->eq_pending && now - s->eq_ms >= MUSTANG_EQ_SETTLE_MS) {
@@ -911,6 +1122,14 @@ static inline void mustang_finish(mustang_t *s, uint32_t now, uint8_t delivered)
         s->save_ms = now;
         if (!delivered) s->save = 3;
         break;
+    case MUSTANG_SEND_SETTING:
+        s->set_ms = now;
+        s->set_check |= (uint8_t)(1u << arg);
+        break;
+    case MUSTANG_SEND_SETTING_READ:
+        s->set_ms = now;
+        s->set_ask &= (uint8_t)~(1u << arg);
+        break;
     case MUSTANG_SEND_SWAP:
         s->swap_wait |= (uint8_t)(1u << arg);
         s->swap_ms = now;
@@ -943,6 +1162,7 @@ static inline void mustang_failed(mustang_t *s, uint32_t now)
 {
     if (++s->failures >= MUSTANG_FAIL_LIMIT) mustang_finish(s, now, 0);
     else if (s->sending == MUSTANG_SEND_DIAL) s->dial_pending |= (uint8_t)(1u << s->sending_arg);
+    else if (s->sending == MUSTANG_SEND_SETTING) s->set_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_EQ) s->eq_pending = 1;
     else if (s->sending == MUSTANG_SEND_SWAP) s->swap_pending |= (uint8_t)(1u << s->sending_arg);
     else if (s->sending == MUSTANG_SEND_DELAY) s->delay_pending = s->tap_time != MUSTANG_NONE;
@@ -1133,6 +1353,16 @@ static inline void mustang_reply(mustang_t *s)
         s->read_pending = MUSTANG_ALL;
         s->read_tries = 0;
     } else if (s->rx_kind == 9) { /* a parameter: asked for, set, or turned on the amp */
+        for (i = 0; s->set_open && i < 4; ++i) { /* some are also a dial or a tempo, so go on below */
+            uint8_t bit = (uint8_t)(1u << i), k = mustang_setting_at(s->set_model, s->set_page, i);
+            if (!k || !mustang_equals(p + text[0], size[0], mustang_nodes[s->set_effect]) ||
+                !mustang_equals(p + text[1], size[1], mustang_settings[k - 1].id)) continue;
+            if (((s->set_pending | s->set_check) & bit) || s->sending == MUSTANG_SEND_SETTING || s->swap_pending ||
+                s->swap_wait || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) break;
+            s->set_known |= bit;
+            s->set_values[i] = (int16_t)mustang_scaled(number32, (uint32_t)mustang_units[mustang_settings[k - 1].unit].scale);
+            break;
+        }
         for (i = 0; i < MUSTANG_DIALS; ++i) {
             uint8_t bit = (uint8_t)(1u << i);
             if (!mustang_equals(p + text[0], size[0], mustang_nodes[MUSTANG_EFFECTS + i]) ||
@@ -1207,7 +1437,7 @@ static inline void mustang_reply(mustang_t *s)
         if (s->save == 1 && (s->save_sent || s->sending == MUSTANG_SEND_SAVE) && first == s->slot) {
             s->save = 2;
             s->save_ms = s->rx_ms;
-            if (!s->swap_pending && !s->swap_wait) s->swapped = 0;
+            if (!s->swap_pending && !s->swap_wait && !s->set_pending) s->swapped = 0;
         }
     }
 }
@@ -1419,6 +1649,15 @@ static inline void mustang_view(const mustang_t *s, mustang_view_t *v)
     v->delay_ms = s->delay_ms;
     v->mod_ms = s->mod_ms;
     v->swapped = s->swapped;
+    v->set_model = s->set_open ? s->set_model : 0;
+    v->set_page = s->set_page;
+    if (s->set_open) { /* in place of the tone knobs */
+        uint8_t none = s->set_tries >= MUSTANG_READ_TRIES && !s->set_ask ? (uint8_t)(mustang_setting_bits(s) & ~s->set_known) : 0;
+        v->dial_known = (uint8_t)(s->set_known << MUSTANG_DIAL_TONE);
+        v->dial_none = (uint8_t)(none << MUSTANG_DIAL_TONE);
+        v->reverb_db = 0;
+        memcpy(v->dials + MUSTANG_DIAL_TONE, s->set_values, sizeof(s->set_values));
+    }
     v->save = s->save;
     v->beat_ms = s->tap_ms;
     memset(v->favorites, MUSTANG_NONE, sizeof(v->favorites));

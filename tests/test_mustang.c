@@ -476,6 +476,107 @@ static void saving(void)
     amp_saved(0, "ABCDEFGHIJKLMNOP"); CHECK(s.save == 2);
 }
 
+/* Answers for everything asked in the next while, 0.5 for each; returns how many. */
+static int amp_answers(uint32_t limit)
+{
+    int count = 0;
+    uint32_t end = now + limit;
+    for (; now != end; now += 2) if (mustang_next(&s, now, out)) {
+        uint8_t kind = s.sending, arg = s.sending_arg;
+        mustang_sent(&s, now);
+        if (kind == MUSTANG_SEND_SETTING_READ) {
+            amp_rate(mustang_nodes[s.set_effect], mustang_settings[mustang_setting_at(s.set_model, s.set_page, arg) - 1].id, 0.5f);
+            count++;
+        }
+    }
+    return count;
+}
+static void settings(void)
+{
+    static uint8_t window[MUSTANG_WINDOW];
+    mustang_view_t v;
+    uint8_t i, k, at, seen, most = 0;
+    int j, count;
+    for (i = 0; i < MUSTANG_MODELS; ++i) { /* the tables hold together */
+        for (seen = 0, k = 0; k < MUSTANG_SETTINGS; ++k) {
+            at = mustang_model_settings[i][k];
+            CHECK(at <= sizeof(mustang_settings) / sizeof(mustang_settings[0]));
+            if (!at) { seen = 1; continue; }
+            CHECK(!seen); /* no gaps */
+            CHECK(strlen(mustang_settings[at - 1].label) <= 6);
+            j = mustang_set_packet("reverb", mustang_settings[at - 1].id, 0, out);
+            CHECK(j <= MUSTANG_PACKET_MAX); if (j > most) most = (uint8_t)j;
+        }
+        CHECK(strlen(mustang_models[i].top) + 1 + strlen(mustang_models[i].bottom) <= 15);
+    }
+    CHECK(!strcmp(mustang_models[18].bottom, "DELAY") && mustang_model_settings[7][0] == 0 && mustang_setting_pages(20) == 3);
+    start(5000); s.names = names; s.window = window; amp_slot(4);
+    CHECK(!mustang_settings_open(&s, 1)); /* not known yet what is there */
+    pump(300); amp_doc(doc_amp, sizeof(doc_amp), 117); pump(1000); amp_answers(6000);
+    s.models[1] = 13; /* flanger: five settings */
+    CHECK(mustang_settings_open(&s, 1)); mustang_view(&s, &v); CHECK(v.set_model == 13 && !v.dial_known && !s.swapped);
+    mustang_setting(&s, 0, 1); CHECK(!s.set_pending); /* not before the amp has said what it is */
+    CHECK(amp_answers(500) == 4); mustang_view(&s, &v);
+    CHECK((v.dial_known >> 2) == 15 && v.dials[2] == 50 && v.dials[3] == 50 && !v.swapped);
+    mustang_setting(&s, 0, 1); mustang_setting(&s, 1, 3); CHECK(s.swapped && s.set_values[0] == 52 && s.set_values[1] == 56);
+    for (j = 0; j < 100 && !((k = mustang_next(&s, now, out)) != 0 && s.sending == MUSTANG_SEND_SETTING); ++j, now += 2) if (s.sending) mustang_sent(&s, now);
+    CHECK(is_hex(k, "3500170a15a201120a036d6f641206726174" "65687a" "1db81e053f")); mustang_sent(&s, now);
+    amp_rate("mod", "ratehz", 9.0f); CHECK(s.set_values[0] == 52); /* an answer lagging behind the knob */
+    CHECK(amp_answers(1500) == 2 && s.set_values[0] == 50); /* read back: the amp decides */
+    /* Limits; and a value beyond them is kept, not pulled in. */
+    for (i = 0; i < 60; ++i) mustang_setting(&s, 3, 5);
+    CHECK(s.set_values[3] == 90);
+    for (i = 0; i < 60; ++i) mustang_setting(&s, 3, -5);
+    CHECK(s.set_values[3] == 0);
+    amp_answers(2000); amp_rate("mod", "fdbklvl", 0.96f); CHECK(s.set_values[3] == 96); mustang_setting(&s, 3, 2); CHECK(s.set_values[3] == 96);
+    for (i = 0; i < 90; ++i) mustang_setting(&s, 0, 5);
+    CHECK(s.set_values[0] == 1000);
+    for (i = 0; i < 90; ++i) mustang_setting(&s, 0, -5);
+    CHECK(s.set_values[0] == 10);
+    /* Next page: the last change still goes out, as what it was. */
+    mustang_settings_press(&s, 0); CHECK(s.set_turn && s.set_page == 0);
+    for (count = 0, j = 0; j < 200; ++j, now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_SETTING) { count++; CHECK(out[16] == 'r' || out[15] == 'r'); }
+        mustang_sent(&s, now);
+    }
+    CHECK(count == 1 && s.set_page == 1); CHECK(amp_answers(1500) >= 0); mustang_view(&s, &v); CHECK((v.dial_known >> 2) == 1);
+    mustang_setting(&s, 1, 1); CHECK(!s.set_pending); /* nothing on that knob */
+    mustang_settings_press(&s, 3); amp_answers(500); CHECK(s.set_page == 0);
+    /* Its own switch turns the effect on or off. */
+    i = s.effect_on; mustang_settings_press(&s, 1); CHECK((s.effect_on ^ i) == 2 && !s.set_turn);
+    /* Closing keeps the change, and saving waits for it. */
+    amp_answers(2500); mustang_setting(&s, 1, 1); CHECK(s.set_pending); mustang_settings_open(&s, MUSTANG_NONE); mustang_view(&s, &v); CHECK(!v.set_model && v.swapped);
+    memcpy(names[4], "Editor test     ", MUSTANG_NAME_LEN); mustang_save(&s, now); CHECK(s.save == 1);
+    for (count = 0, j = 0; j < 400; ++j, now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_SETTING) { CHECK(!count); count = 1; }
+        if (s.sending == MUSTANG_SEND_SAVE) { CHECK(count == 1); count = 2; }
+        mustang_sent(&s, now);
+    }
+    CHECK(count == 2); amp_saved(4, "Editor test"); CHECK(!s.swapped);
+    /* A preset without that setting: said so, not asked for ever. */
+    CHECK(mustang_settings_open(&s, 1)); for (count = 0, j = 0; j < 5000; ++j, now += 2) if (mustang_next(&s, now, out)) {
+        if (s.sending == MUSTANG_SEND_SETTING_READ) count++;
+        mustang_sent(&s, now);
+    }
+    mustang_view(&s, &v); CHECK(count == 4 + 4 * MUSTANG_READ_TRIES && (v.dial_none >> 2) == 15);
+    /* Radio busy: tried again. */
+    CHECK(mustang_settings_open(&s, 1)); amp_answers(1000); mustang_setting(&s, 2, 1);
+    for (j = 0; j < 200 && !(mustang_next(&s, now, out) && s.sending == MUSTANG_SEND_SETTING); ++j, now += 2) if (s.sending) mustang_sent(&s, now);
+    CHECK(j < 200 && !s.set_pending); mustang_failed(&s, now); CHECK(s.set_pending == 4);
+    /* The effect goes, or another preset comes: closed, and nothing sent to the wrong one. */
+    s.models[1] = 12; pump(2); CHECK(!s.set_open && !s.set_pending);
+    s.models[1] = 13; CHECK(mustang_settings_open(&s, 1)); amp_answers(1000); mustang_setting(&s, 2, 1); mustang_select(&s, 9);
+    CHECK(!s.set_open && !s.set_pending); amp_slot(9);
+    for (j = 0; j < 1000; ++j, now += 2) if (mustang_next(&s, now, out)) { CHECK(s.sending != MUSTANG_SEND_SETTING); mustang_sent(&s, now); }
+    /* Freshly swapped: its settings are read only once it is in place. */
+    amp_doc(doc_amp, sizeof(doc_amp), 117); mustang_swap(&s, 2, 1, now); k = s.models[2]; CHECK(mustang_settings_open(&s, 2));
+    for (j = 0; j < 400; ++j, now += 2) if (mustang_next(&s, now, out)) { CHECK(s.sending != MUSTANG_SEND_SETTING_READ); mustang_sent(&s, now); }
+    amp_swap("delay", mustang_models[k - 1].id); CHECK(amp_answers(1000) == 4 && s.set_open);
+    /* dB, up by at most 1 at a time and never past 0. */
+    s.models[0] = 2; CHECK(mustang_settings_open(&s, 0)); amp_answers(600); s.set_values[2] = -100;
+    mustang_setting(&s, 2, 5); CHECK(s.set_values[2] == -90); for (i = 0; i < 90; ++i) mustang_setting(&s, 2, 5); CHECK(s.set_values[2] == 0);
+}
+
 /* Another effect in the same place. */
 static void swaps(void)
 {
@@ -877,7 +978,7 @@ int main(void)
       CHECK(i == 300000); }
 
     screen_state();
-    dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps(); saving();
+    dials(); tone(); favorites(); quiet(); models(); storm(); lights(); swaps(); saving(); settings();
     eq_knob();
     tempo();
     printf("%d checks, %d failed\n", checks, failed);
