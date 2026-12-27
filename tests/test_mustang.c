@@ -534,16 +534,21 @@ static void settings(void)
     for (i = 0; i < 90; ++i) mustang_setting(&s, 0, -5);
     CHECK(s.set_values[0] == 10);
     /* Next page: the last change still goes out, as what it was. */
-    mustang_settings_press(&s, 0); CHECK(s.set_turn && s.set_page == 0);
+    s.set_turn = 1; CHECK(s.set_page == 0);
     for (count = 0, j = 0; j < 200; ++j, now += 2) if (mustang_next(&s, now, out)) {
         if (s.sending == MUSTANG_SEND_SETTING) { count++; CHECK(out[16] == 'r' || out[15] == 'r'); }
         mustang_sent(&s, now);
     }
     CHECK(count == 1 && s.set_page == 1); CHECK(amp_answers(1500) >= 0); mustang_view(&s, &v); CHECK((v.dial_known >> 2) == 1);
     mustang_setting(&s, 1, 1); CHECK(!s.set_pending); /* nothing on that knob */
-    mustang_settings_press(&s, 3); amp_answers(500); CHECK(s.set_page == 0);
-    /* Its own switch turns the effect on or off. */
-    i = s.effect_on; mustang_settings_press(&s, 1); CHECK((s.effect_on ^ i) == 2 && !s.set_turn);
+    /* Then the next effect, past the ones without settings, and round again. */
+    s.models[2] = MUSTANG_NONE; s.models[3] = 24; s.models[0] = 8;
+    s.set_turn = 1; amp_answers(500); CHECK(s.set_open && s.set_effect == 3 && s.set_page == 0 && s.set_known == 15);
+    s.set_turn = 1; amp_answers(500); CHECK(s.set_effect == 1 && s.set_page == 0 && s.set_known == 15);
+    s.models[3] = 0; s.set_turn = 1; amp_answers(500); CHECK(s.set_page == 1); /* the only one left */
+    s.set_turn = 1; amp_answers(500); CHECK(s.set_effect == 1 && s.set_page == 0 && s.set_open);
+    mustang_settings_open(&s, MUSTANG_NONE); CHECK(mustang_settings_open(&s, 0)); /* the compressor leads on */
+    s.set_turn = 1; amp_answers(500); CHECK(s.set_effect == 1);
     /* Closing keeps the change, and saving waits for it. */
     amp_answers(2500); mustang_setting(&s, 1, 1); CHECK(s.set_pending); mustang_settings_open(&s, MUSTANG_NONE); mustang_view(&s, &v); CHECK(!v.set_model && v.swapped);
     memcpy(names[4], "Editor test     ", MUSTANG_NAME_LEN); mustang_save(&s, now); CHECK(s.save == 1);

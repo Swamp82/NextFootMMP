@@ -246,7 +246,7 @@ typedef struct {
     uint8_t set_effect;
     uint8_t set_model;      /* as in models[] */
     uint8_t set_page;       /* four at a time */
-    uint8_t set_turn;       /* next page, once every change has gone out */
+    uint8_t set_turn;       /* next page or effect, once every change has gone out */
     uint8_t set_known;      /* bit per setting on this page, as for the dials */
     uint8_t set_pending;
     uint8_t set_check;
@@ -528,6 +528,22 @@ static inline uint8_t mustang_settings_open(mustang_t *s, uint8_t effect)
     return 1;
 }
 
+/* The next page, or else the next effect that has settings. */
+static inline void mustang_settings_next(mustang_t *s)
+{
+    uint8_t i, effect;
+    s->set_turn = 0;
+    if (s->set_page + 1 < mustang_setting_pages(s->set_model)) {
+        s->set_page++;
+        mustang_settings_read(s);
+        return;
+    }
+    for (i = 1; i <= MUSTANG_EFFECTS; ++i) {
+        effect = (uint8_t)((s->set_effect + i) % MUSTANG_EFFECTS);
+        if (mustang_setting_at(s->models[effect], 0, 0) && mustang_settings_open(s, effect)) return;
+    }
+}
+
 static inline void mustang_setting(mustang_t *s, uint8_t knob, int clicks)
 {
     uint8_t at = mustang_setting_at(s->set_model, s->set_page, knob), bit = (uint8_t)(1u << knob), unit;
@@ -615,14 +631,6 @@ static inline void mustang_toggle(mustang_t *s, uint8_t effect)
 {
     if (effect < MUSTANG_EFFECTS && mustang_shown(s) < MUSTANG_PRESETS)
         mustang_effect(s, effect, !((s->effect_on >> effect) & 1));
-}
-
-/* While the settings are open, the effect's own switch turns it on or off and the others turn the page. */
-static inline void mustang_settings_press(mustang_t *s, uint8_t knob)
-{
-    if (!s->set_open) return;
-    if (knob == s->set_effect) mustang_toggle(s, knob);
-    else if (mustang_setting_pages(s->set_model) > 1) s->set_turn = 1;
 }
 
 /* A knob turned by some clicks. Ignored until the amp has reported the value,
@@ -900,10 +908,7 @@ static inline uint8_t mustang_next(mustang_t *s, uint32_t now, uint8_t out[MUSTA
         mustang_settings_open(s, MUSTANG_NONE);
         s->set_pending = 0;
     }
-    if (s->set_turn && !s->set_pending) {
-        s->set_page = (uint8_t)((s->set_page + 1) % mustang_setting_pages(s->set_model));
-        mustang_settings_read(s);
-    }
+    if (s->set_turn && s->set_open && !s->set_pending) mustang_settings_next(s);
     if (s->save == 1 && now - s->save_ms >= MUSTANG_SAVE_MS) { s->save = 3; s->save_ms = now; }
     else if (s->save > 1 && now - s->save_ms >= MUSTANG_SAVE_SHOW_MS) s->save = 0;
     if (s->eq_turned) { s->eq_turned = 0; s->eq_ms = now; }

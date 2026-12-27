@@ -194,6 +194,7 @@ static void mv_tone(const mustang_view_t *v, uint8_t i)
     char number[6], text[6] = "     ";
     int value = v->dials[dial];
     uint8_t at_set = v->layout == 10 ? mustang_setting_at(v->set_model, v->set_page, i) : 0;
+    uint16_t y = v->layout == 10 ? MV_TILE_Y + 20 : MV_TILE_Y + 27, y_bar = v->layout == 10 ? MV_TILE_Y + 37 : MV_TILE_Y + 46;
     if (v->layout == 10 && !at_set) return;
     if (v->dial_known & bit) {
         if (at_set) n = mv_setting(number, value, mustang_settings[at_set - 1].unit, &value);
@@ -206,10 +207,10 @@ static void mv_tone(const mustang_view_t *v, uint8_t i)
     at = (uint8_t)((5 - n) / 2);
     memcpy(text + at, number, n);
     /* An even length sits half a cell left of the middle. */
-    MV_TEXT(x + (MV_TILE_W - 58) / 2, MV_TILE_Y + 27, text, 5, 2,
+    MV_TEXT(x + (MV_TILE_W - 58) / 2, y, text, 5, 2,
             v->dial_known & bit ? MV_WHITE : MV_DARK, MV_BLACK);
-    if (bar) MV_FILL(x + 8, MV_TILE_Y + 46, bar, 4, mv_colors[i]);
-    if (bar < full) MV_FILL(x + 8 + bar, MV_TILE_Y + 46, full - bar, 4, MV_DARK);
+    if (bar) MV_FILL(x + 8, y_bar, bar, 4, mv_colors[i]);
+    if (bar < full) MV_FILL(x + 8 + bar, y_bar, full - bar, 4, MV_DARK);
 }
 
 /* Bits that decide how a favorite's tile looks: 1 current, 2 just stored, 4 not saved. */
@@ -270,10 +271,14 @@ static void mv_tile(const mustang_view_t *v, uint8_t i)
     if (v->layout == 3 || v->layout == 10) {
         static const char *const tones[4] = {"BASS", "MIDDLE", "TREBLE", "REVERB"};
         uint8_t at = v->layout == 10 ? mustang_setting_at(v->set_model, v->set_page, i) : 0;
-        if (v->layout == 10 && !at) { MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, MV_BLACK); return; }
         MV_FILL(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, MV_BLACK);
-        mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, mv_colors[i]);
-        mv_center(x, MV_TILE_W, MV_TILE_Y + 7, at ? mustang_settings[at - 1].label : tones[i], 2, mv_colors[i], MV_BLACK);
+        if (v->layout == 10) { /* what the switch does */
+            static const char *const keys[4] = {"SAVE", "SAVE+EXIT", "EXIT", "BACK"};
+            mv_center(x, MV_TILE_W, MV_TILE_Y + 45, keys[i], 1, MV_WHITE, MV_BLACK);
+        }
+        mv_frame(x, MV_TILE_Y, MV_TILE_W, MV_TILE_H, 1, v->layout == 10 && !at ? MV_DARK : mv_colors[i]);
+        if (v->layout == 10 && !at) return;
+        mv_center(x, MV_TILE_W, v->layout == 10 ? MV_TILE_Y + 4 : MV_TILE_Y + 7, at ? mustang_settings[at - 1].label : tones[i], 2, mv_colors[i], MV_BLACK);
         mv_tone(v, i);
         return;
     }

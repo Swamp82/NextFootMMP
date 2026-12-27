@@ -144,7 +144,7 @@ u8 trans_mustang_is_swapped(void);
 u8 trans_mustang_settings(u8 effect);   /* MUSTANG_NONE closes them; returns 1 if they opened */
 u8 trans_mustang_in_settings(void);
 void trans_mustang_setting(u8 knob, int clicks);
-void trans_mustang_settings_press(u8 knob);
+void trans_mustang_settings_next(void);
 void trans_mustang_save(void); /* replaces the preset stored in the amp */
 void trans_mustang_quiet(u8 on);
 u8 trans_mustang_is_quiet(void);

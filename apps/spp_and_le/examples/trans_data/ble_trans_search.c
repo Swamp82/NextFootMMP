@@ -807,10 +807,10 @@ void trans_mustang_setting(u8 knob, int clicks)
     local_irq_enable();
 }
 
-void trans_mustang_settings_press(u8 knob)
+void trans_mustang_settings_next(void)
 {
     local_irq_disable();
-    if (trans_mustang_ready) mustang_settings_press(&trans_mustang, knob);
+    if (trans_mustang_ready && trans_mustang.set_open) trans_mustang.set_turn = 1; /* after the last change has gone out */
     local_irq_enable();
 }
 
