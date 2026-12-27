@@ -125,6 +125,7 @@ static void mv_dial(const mustang_view_t *v, char line[2][9])
     static const char *const eqs[MUSTANG_EQS] = {"FLAT    ", "BRIGHT-1", "BRIGHT-2", "LOW -1  ", "LOW -2  ",
                                                  "BRIGHT+1", "BRIGHT+2", "BASS +1 ", "BASS +2 "};
     uint8_t i = (uint8_t)(v->dial - 1), n, k;
+    if (i == 1 && v->boost) i = 8; /* the volume knob sets it now */
     if (i > 7) { /* solo boost: 9 on, 10 off, 11 no room */
         mv_split(i == 8 ? "BOOST ON" : i == 9 ? "BOOST   OFF" : "ALREADY AT MAX", line);
         if (i == 8) {
@@ -500,7 +501,7 @@ static const char *mv_hint(const mustang_view_t *v)
     if (v->link != MUSTANG_LINK_READY)
         return v->amp_lock ? "LOCKED TO ONE AMP    HOLD C+D: CHANGE" : "HOLD A+B: ABOUT    HOLD C+D: BLUETOOTH";
     if (v->leaving) return "KEEP HOLDING: MIDI SCREENS.  TO RETURN: OFF AND ON";
-    if (mv_boosted(v)) return "SOLO BOOST IS ON    B+C TOGETHER: NORMAL VOLUME";
+    if (mv_boosted(v)) return v->layout == 3 ? "BOOST ON    B+C: NORMAL VOLUME" : "BOOST ON    KNOB 3: HOW MUCH    B+C: NORMAL VOLUME";
     return v->layout == 9 && !v->swapped ? "NOTHING NEW TO SAVE" : hints[v->layout];
 }
 
@@ -565,7 +566,7 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     }
     if (link || was != is || tap || quiet || page || (v->layout == 2 && (d->v.delay_ms != v->delay_ms || d->v.mod_ms != v->mod_ms || d->v.hall_ms != v->hall_ms)) || d->v.pending != v->pending || d->v.dial != v->dial || d->v.save != v->save ||
         (v->dial && (d->v.dial_known != v->dial_known || d->v.eq != v->eq || d->v.exp != v->exp || d->v.pedal != v->pedal || d->v.pedal_here != v->pedal_here ||
-                     memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
+                     d->v.boost_by != v->boost_by || memcmp(d->v.dials, v->dials, sizeof(v->dials)))) ||
         memcmp(d->v.name, v->name, sizeof(v->name))) mv_name(v);
     if (link || quiet) MV_FILL(0, MV_TILE_Y, 320, 176 - MV_TILE_Y, MV_BLACK);
     if (all || mv_hint(&d->v) != mv_hint(v)) {

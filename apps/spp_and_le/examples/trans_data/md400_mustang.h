@@ -49,7 +49,9 @@
 #define MUSTANG_LAYOUT_ABOUT  11
 #define MUSTANG_LAYOUT_BT     12
 #define MUSTANG_VOLUME_MAX    (-100) /* -10.0 dB: these are headphones */
-#define MUSTANG_BOOST         40     /* 4.0 dB louder for a solo, up to that limit */
+#define MUSTANG_BOOST         40     /* 4.0 dB louder for a solo until it is set, up to that limit */
+#define MUSTANG_BOOST_MIN     10
+#define MUSTANG_BOOST_MAX     100
 #define MUSTANG_MUTED         (-400) /* -40.0 dB, the lowest volume */
 /* ModalContext values. Their neighbors start restores and factory resets: send no others. */
 #define MUSTANG_TUNER_ENABLE  6
@@ -228,6 +230,7 @@ typedef struct {
     int16_t exp_base;       /* ... and the volume that preset really has */
     int16_t vol_out;        /* what the amp was last told, or said */
     uint8_t boost;          /* solo boost, until the preset changes */
+    uint8_t boost_set;      /* how much, in tenths of a dB; 0 until it is set */
     uint8_t eq;             /* for every preset; MUSTANG_NONE until reported */
     uint8_t eq_pending;
     uint8_t eq_turned;      /* since the last tick */
@@ -467,9 +470,11 @@ static inline void mustang_reset(mustang_t *s, uint32_t now)
     uint8_t exp = s->exp, used = s->exp_used, back = s->exp_resume;
     int16_t base = s->exp_base;
     uint8_t *pedals = s->pedals;
+    uint8_t set = s->boost_set;
     if ((used || s->boost || (s->dial_pending & 2)) && (s->dial_known & 2)) { back = s->muted ? 0 : (uint8_t)(s->slot + 1); base = s->dials[1]; }
     memset(s, 0, sizeof(*s));
     s->pedals = pedals;
+    s->boost_set = set;
     s->exp = exp;
     s->exp_used = used;
     s->exp_resume = back;
@@ -698,6 +703,8 @@ static inline void mustang_toggle(mustang_t *s, uint8_t effect)
 
 /* A knob turned by some clicks. Ignored until the amp has reported the value,
  * so a turn always starts from the sound that is playing. */
+static inline void mustang_boost_turn(mustang_t *s, int clicks);
+
 static inline void mustang_dial(mustang_t *s, uint8_t dial, int clicks)
 {
     uint8_t bit, db;
@@ -715,6 +722,7 @@ static inline void mustang_dial(mustang_t *s, uint8_t dial, int clicks)
     bit = (uint8_t)(1u << dial);
     if (!(s->dial_known & bit) || s->wanted != MUSTANG_NONE || s->selecting != MUSTANG_NONE) return;
     if (dial == 1 && clicks > 2) clicks = 2; /* at most 1 dB louder at a time */
+    if (dial == 1 && s->boost) { mustang_boost_turn(s, clicks); return; }
     db = dial == MUSTANG_DIAL_REVERB && s->reverb_db;
     top = db ? 0 : mustang_dial_max[dial];
     low = db ? MUSTANG_REVERB_DB_MIN : mustang_dial_min[dial];
@@ -1002,9 +1010,23 @@ static inline uint8_t mustang_pedal_assign(mustang_t *s, uint8_t knob)
 /* How much louder a boost makes this preset, in tenths of a dB. Nothing once it is at the limit. */
 static inline uint8_t mustang_boost_by(const mustang_t *s)
 {
-    int room = MUSTANG_VOLUME_MAX - s->dials[1];
+    int room = MUSTANG_VOLUME_MAX - s->dials[1], set = s->boost_set ? s->boost_set : MUSTANG_BOOST;
     if (!(s->dial_known & 2) || room <= 0 || s->dials[1] <= MUSTANG_MUTED) return 0;
-    return (uint8_t)(room < MUSTANG_BOOST ? room : MUSTANG_BOOST);
+    return (uint8_t)(room < set ? room : set);
+}
+
+/* The volume knob while boosted: half a dB per click, for every preset. The preset's own volume stays. */
+static inline void mustang_boost_turn(mustang_t *s, int clicks)
+{
+    int room = MUSTANG_VOLUME_MAX - s->dials[1], set = mustang_boost_by(s) + clicks * 5;
+    if (room > MUSTANG_BOOST_MAX) room = MUSTANG_BOOST_MAX;
+    if (set > room) {
+        if (clicks > 0) return; /* keep a higher setting for the presets that have room */
+        set = room;
+    }
+    if (set < MUSTANG_BOOST_MIN) set = MUSTANG_BOOST_MIN;
+    s->boost_set = (uint8_t)set;
+    s->dial_pending |= 2;
 }
 
 /* Solo boost on or off. Returns 1 on, 2 off, 3 no room below the limit, 0 not possible now. */

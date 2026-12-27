@@ -868,6 +868,11 @@ u8 trans_mustang_boost(u8 toggle)
     return did;
 }
 
+u8 *trans_mustang_boost_set(void)
+{
+    return &trans_mustang.boost_set;
+}
+
 u8 trans_mustang_is_quiet(void)
 {
     return trans_mustang_ready && trans_mustang.quiet;

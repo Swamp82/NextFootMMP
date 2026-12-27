@@ -153,7 +153,7 @@ enum {
     MD400_PERSIST_MSG_BLE_PAIR,
     MD400_PERSIST_MSG_MUSTANG_FAVORITE,
     MD400_PERSIST_MSG_MUSTANG_PEDAL,
-    MD400_PERSIST_MSG_MUSTANG_AMP, /* arg0: 1 look for the next amp, 0 store the lock */
+    MD400_PERSIST_MSG_MUSTANG_AMP, /* arg0: 1 look for the next amp, 0 store the lock, 2 the boost */
 };
 
 static volatile u8 md400_persist_in_task;
@@ -611,6 +611,7 @@ u16 trans_comm_connected_handle_get(void)
 #define MD400_VM_PEDAL_MODE_ID 105
 #define MD400_VM_PEDAL_CAL_ID  106
 #define MD400_VM_MUSTANG_AMP_ID 107
+#define MD400_VM_MUSTANG_BOOST_ID 108
 
 enum {
     MD400_PEDAL_MODE_EXP = 0,
@@ -7628,9 +7629,17 @@ static void md400_mustang_leave(void)
     md400_mustang_link_refresh();
 }
 
+static u8 md400_mustang_boost_saved; /* as stored, or 0 */
+
 static void md400_mustang_amp_load(void)
 {
     trans_amp_lock_t *lock = trans_mustang_amp_lock();
+    u8 boost[2];
+
+    if ((syscfg_read(MD400_VM_MUSTANG_BOOST_ID, boost, sizeof(boost)) == (int)sizeof(boost)) &&
+        (boost[0] == 'B') && (boost[1] >= MUSTANG_BOOST_MIN) && (boost[1] <= MUSTANG_BOOST_MAX)) {
+        *trans_mustang_boost_set() = md400_mustang_boost_saved = boost[1];
+    }
 
     if ((syscfg_read(MD400_VM_MUSTANG_AMP_ID, lock, sizeof(*lock)) != (int)sizeof(*lock)) ||
         memcmp(lock->magic, "MAMP", 4)) {
@@ -7642,6 +7651,14 @@ static void md400_mustang_amp_load(void)
 /* On app_core only: flash and the link. */
 static void md400_mustang_amp_now(u8 next)
 {
+    if (next == 2) {
+        u8 boost[2] = {'B', md400_mustang_boost_saved};
+        if (syscfg_write(MD400_VM_MUSTANG_BOOST_ID, boost, sizeof(boost)) != (int)sizeof(boost)) {
+            md400_mustang_knob_ms = sys_timer_get_ms();
+            md400_mustang_knob = 8;
+        }
+        return;
+    }
     if (!next) {
         trans_amp_lock_t *lock = trans_mustang_amp_lock();
         if (syscfg_write(MD400_VM_MUSTANG_AMP_ID, lock, sizeof(*lock)) != (int)sizeof(*lock)) {
@@ -8176,6 +8193,14 @@ void md400_mustang_view_get(mustang_view_t *view)
     if (md400_mustang_knob &&
         ((u32)(sys_timer_get_ms() - md400_mustang_knob_ms) >= MD400_MUSTANG_KNOB_SHOW_MS)) {
         md400_mustang_knob = 0;
+    }
+    if (!md400_mustang_knob && (*trans_mustang_boost_set() != md400_mustang_boost_saved)) {
+        /* once the knob rests, so that turning it does not wear the flash */
+        u8 was = md400_mustang_boost_saved;
+        md400_mustang_boost_saved = *trans_mustang_boost_set();
+        if (md400_persist_submit(MD400_PERSIST_MSG_MUSTANG_AMP, 2, 0)) {
+            md400_mustang_boost_saved = was; /* try again */
+        }
     }
     view->dial = md400_mustang_knob;
     if (!md400_bt_user_enable_load()) {

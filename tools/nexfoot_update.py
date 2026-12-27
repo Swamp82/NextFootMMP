@@ -126,7 +126,7 @@ def program(jl, image: bytes, backup_path: Path, progress=print, *, protected_en
 
 
 def update(package_path: Path, manifest: dict, image: bytes, root: Path, *, write: bool,
-           rewrite: bool = False) -> dict:
+           rewrite: bool = False, progress=print) -> dict:
     from nexfoot_transport import open_loader
     protected_end = WEB_BOOT_END if manifest.get("schema") == WEB_SCHEMA else BOOT_END
     with open_loader(root) as jl:
@@ -134,7 +134,7 @@ def update(package_path: Path, manifest: dict, image: bytes, root: Path, *, writ
             _, _, changed = prepare_plan(jl, image, protected_end)
             return {"dryRun": True, "changedSectors": len(changed), "recoveryCompatible": True}
         backup_path = BACKUPS / f"nexfoot-{time.time_ns()}.bin"
-        result = program(jl, image, backup_path, protected_end=protected_end, rewrite=rewrite)
+        result = program(jl, image, backup_path, progress, protected_end=protected_end, rewrite=rewrite)
         (backup_path.with_suffix(".json")).write_text(json.dumps(result, indent=2) + "\n")
         try:
             jl.loader_run_app(1)

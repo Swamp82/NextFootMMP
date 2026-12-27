@@ -83,9 +83,11 @@ If the pedal no longer finds a locked amp, turn the lock off here. Changing amp 
 
 ![Solo boost on, 4 dB louder](site/screen-boost.png)
 
-Press B and C at the same moment to play 4 dB louder, and again to go back. The small line above the tiles stays orange
-while it's on.
+Press B and C at the same moment to play louder, and again to go back. The small line above the tiles stays orange while
+it's on.
 
+- **How much:** 4 dB until you change it. While the boost is on, knob 3 sets it from 1 to 10 dB. The pedal keeps that for
+  every preset, also when it's switched off. With the boost off, knob 3 is the normal volume again.
 - It stops at -10 dB, like the volume knob, so a preset close to that gets less, and one already there says ALREADY AT MAX.
 - It ends when you choose another preset. SAVE stores the preset's normal volume, not the boosted one.
 - It works on the effects, presets, favourites and tone knob screens, not while muted, tapping a tempo or editing.

@@ -115,46 +115,82 @@ class UpdaterTest(unittest.TestCase):
         self.assertFalse(pedal.touched)
 
 
-class Conversation(unittest.TestCase):
-    def talk(self, changed, answer, start=None, later=None):
-        calls = []
+class Screen:
+    """Stands in for the window."""
+    def __init__(self, press=False):
+        self.press, self.shown, self.asked, self.busy, self.steps = press, [], [], [], []
 
-        def update(*_, write, rewrite=False):
+    def set_version(self, version):
+        self.version = version
+
+    def show(self, stage, title, body="", buttons=()):
+        self.shown.append(f"{title}\n{body}")
+
+    def ask(self, stage, title, body, yes, no="CANCEL"):
+        self.show(stage, title, body)
+        self.asked.append(yes)
+        return self.press
+
+    def writing(self, on):
+        self.busy.append(on)
+
+    def progress(self, text):
+        self.steps.append(text)
+
+
+class Conversation(unittest.TestCase):
+    def talk(self, changed, press, start=None, later=None):
+        calls, ui = [], Screen(press)
+
+        def update(*_, write, rewrite=False, progress=None):
             calls.append((write, rewrite))
-            if write and start:
-                raise start
+            if write:
+                self.assertEqual(ui.busy, [True])  # the window can't be closed now
+                progress("Verified sector 1/2 at 0x1000")
+                if start:
+                    raise start
             return {"changedSectors": changed}
         with mock.patch.object(mmp_updater, "load_package", lambda p: ({"version": "v9"}, b"")), \
                 mock.patch.object(mmp_updater, "wait_for_pedal"), \
                 mock.patch.object(mmp_updater, "update", update), \
-                mock.patch.object(mmp_updater, "wait_runtime", side_effect=later), \
-                mock.patch.object(sys, "argv", ["updater"]), \
-                mock.patch("builtins.input", return_value=answer) as asked, \
-                mock.patch("builtins.print") as said:
-            mmp_updater.main()
-        return calls, asked.call_args.args[0], "\n".join(c.args[0] for c in said.call_args_list)
+                mock.patch.object(mmp_updater, "wait_runtime", side_effect=later):
+            mmp_updater.work(ui, "package")
+        self.assertIn(ui.busy, ([], [True, False]))
+        return calls, ui.asked, "\n".join(ui.shown)
 
     def test_same_version_asks_before_reinstalling(self):
-        calls, asked, said = self.talk(0, "")
+        calls, asked, said = self.talk(0, False)
         self.assertEqual(calls, [(False, False)])
-        self.assertIn("again", asked)
+        self.assertEqual(asked, ["INSTALL AGAIN"])
+        self.assertIn("already installed", said)
         self.assertIn("Nothing was written", said)
-        self.assertEqual(self.talk(0, "yes")[0], [(False, False), (True, True)])
-        self.assertEqual(self.talk(5, "yes")[0], [(False, False), (True, False)])
+        self.assertEqual(self.talk(0, True)[0], [(False, False), (True, True)])
+        self.assertEqual(self.talk(5, True)[0], [(False, False), (True, False)])
+
+    def test_nothing_is_written_without_the_button(self):
+        for press in (False, None):
+            calls, asked, said = self.talk(5, press)
+            self.assertEqual((calls, asked), ([(False, False)], ["INSTALL"]))
+            self.assertIn("Nothing was written", said)
 
     def test_pedal_that_does_not_restart_is_not_a_failed_install(self):
         missing = mmp_updater.NotRestarted("x")
-        said = self.talk(5, "yes", start=missing)[2]
+        said = self.talk(5, True, start=missing)[2]
         self.assertIn("Press its power button", said)
-        self.assertIn("Done.", said)
-        said = self.talk(5, "yes", start=missing, later=missing)[2]
+        self.assertIn("Done!", said)
+        said = self.talk(5, True, start=missing, later=missing)[2]
         self.assertIn("installed and verified, but I did not see", said)
-        self.assertNotIn("Done.", said)
+        self.assertNotIn("Done!", said)
+
+    def test_a_failure_is_explained_and_frees_the_window(self):
+        said = self.talk(5, True, start=RuntimeError("could not write"))[2]
+        self.assertIn("Stopped\ncould not write", said)
+        self.assertNotIn("Done!", said)
 
 
 class Waiting(unittest.TestCase):
     def wait(self, misses):
-        clock, looks = [0.0], [0]
+        clock, looks, ui = [0.0], [0], Screen()
 
         def look():
             looks[0] += 1
@@ -163,15 +199,22 @@ class Waiting(unittest.TestCase):
             return mock.Mock()
         with mock.patch.object(mmp_updater, "open_uboot", look), \
                 mock.patch.object(mmp_updater.time, "monotonic", lambda: clock[0]), \
-                mock.patch.object(mmp_updater.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)), \
-                mock.patch("builtins.print") as said:
-            mmp_updater.wait_for_pedal()
-        return [call.args[0] for call in said.call_args_list]
+                mock.patch.object(mmp_updater.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+            mmp_updater.wait_for_pedal(ui)
+        return ui.shown
 
     def test_help_appears_once_and_only_when_needed(self):
         self.assertEqual(self.wait(5), [])
-        self.assertEqual(self.wait(60), [mmp_updater.NOT_FOUND_HELP])
-        self.assertTrue(mmp_updater.NOT_FOUND_HELP.isascii())  # any Windows console
+        shown = self.wait(60)
+        self.assertEqual(len(shown), 1)
+        self.assertIn(mmp_updater.NOT_FOUND_HELP, shown[0])
+
+
+class Logo(unittest.TestCase):
+    def test_logo_is_read_from_the_firmware_sources(self):
+        import updater_window
+        self.assertEqual({len(row) for row in updater_window.logo_bits()}, {160})
+        self.assertEqual(len(updater_window.logo_gray(50)), 2500)
 
 
 if __name__ == "__main__":

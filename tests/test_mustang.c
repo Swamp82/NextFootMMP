@@ -292,8 +292,30 @@ static void boost(void)
         CHECK(mustang_volume(&s) == (did == 3 ? i : i > -140 ? -100 : i + 40));
     }
     s.dials[1] = -120; s.boost = 0; s.dial_pending = 0; mustang_boost(&s); CHECK(volume_sent(200) == -100);
-    mustang_dial(&s, 1, 2); CHECK(volume_sent(200) == -100); /* the knob moves the normal volume underneath */
-    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -110);
+    mustang_dial(&s, 1, 2); CHECK(volume_sent(200) == 1 && !s.boost_set); /* no room: a higher setting stays */
+    mustang_dial(&s, 1, -1); CHECK(volume_sent(200) == -105 && s.boost_set == 15 && s.dials[1] == -120);
+    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -120);
+    /* The volume knob sets the boost while it is on, from 1 to 10 dB and never above the limit. */
+    s.dials[1] = -300; CHECK(mustang_boost(&s) == 1); CHECK(volume_sent(200) == -285);
+    mustang_dial(&s, 1, 9); CHECK(volume_sent(200) == -275); /* 1 dB at a time */
+    for (i = 0; i < 40; ++i) { mustang_dial(&s, 1, 2); CHECK(mustang_volume(&s) <= -200); }
+    CHECK(s.boost_set == 95 || s.boost_set == 100); mustang_dial(&s, 1, 1); CHECK(s.boost_set == 100);
+    CHECK(volume_sent(200) == -200 && s.dials[1] == -300);
+    s.dials[1] = -130; CHECK(mustang_boost_by(&s) == 30); mustang_dial(&s, 1, 1); CHECK(s.boost_set == 100 && mustang_volume(&s) == -100);
+    s.dials[1] = -300; mustang_dial(&s, 1, -99); CHECK(s.boost_set == 10); CHECK(volume_sent(200) == -290);
+    CHECK(mustang_boost(&s) == 2); CHECK(volume_sent(200) == -300);
+    mustang_dial(&s, 1, 1); CHECK(s.dials[1] == -295 && s.boost_set == 10); volume_sent(200); /* off: the normal volume again */
+    for (i = -395; i < -100; ++i) { /* whatever was set, at every volume */
+        int set;
+        for (set = 10; set <= 100; set += 5) {
+            int k;
+            for (k = -2; k <= 2; ++k) {
+                s.dials[1] = (int16_t)i; s.boost = 1; s.boost_set = (uint8_t)set; mustang_dial(&s, 1, k);
+                CHECK(mustang_volume(&s) <= -100 && s.boost_set >= 10 && s.boost_set <= 100);
+            }
+        }
+    }
+    s.boost = 0; s.boost_set = 40; s.dial_pending = 0;
     s.dials[1] = -200; CHECK(mustang_boost(&s) == 1); CHECK(volume_sent(200) == -160);
     /* A save stores the normal volume, then the boost is back. */
     mustang_save(&s, now); CHECK(volume_sent(400) == -200); CHECK(s.save_sent); amp_saved(4, "BOOST"); CHECK(volume_sent(200) == -160);
@@ -308,7 +330,7 @@ static void boost(void)
     amp_slot(5); pump(300); amp_dial(1, -30.0f, 1); mustang_view(&s, &v); CHECK(!v.boost && v.dials[1] == -300); CHECK(volume_sent(300) == 1);
     mustang_boost(&s); volume_sent(200); amp_slot(6); CHECK(!s.boost); pump(300); amp_dial(1, -30.0f, 1); CHECK(volume_sent(300) == 1);
     /* Link lost while boosted: the amp is still loud, so the normal volume is put back. */
-    mustang_boost(&s); CHECK(volume_sent(200) == -260); mustang_reset(&s, now); mustang_reset(&s, now); s.names = names;
+    mustang_boost(&s); CHECK(volume_sent(200) == -260); mustang_reset(&s, now); mustang_reset(&s, now); s.names = names; CHECK(s.boost_set == 40);
     for (i = 0; i < MUSTANG_HELLO_STEPS; ++i) pump(1000);
     amp_slot(6); pump(300); amp_dial(1, -26.0f, 1); mustang_view(&s, &v); CHECK(!v.boost && v.dials[1] == -300);
     CHECK(volume_sent(300) == -300); CHECK(volume_sent(3000) == 1);

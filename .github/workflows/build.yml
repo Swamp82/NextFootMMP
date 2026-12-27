@@ -82,9 +82,11 @@ jobs:
           mkdir -p data/sdk/cpu/bd19/tools out
           cp dist/firmware.nexfoot dependencies.lock.json data/
           cp dist/bd19loader.bin data/sdk/cpu/bd19/tools/
-          pip install --quiet pyinstaller==6.*
-          pyinstaller --onefile --console --uac-admin --name NextFootMMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
-          ./dist/NextFootMMP-Updater.exe data/firmware.nexfoot --check
+          cp apps/spp_and_le/examples/trans_data/md400_mustang_logo.h data/
+          pip install --quiet pyinstaller==6.* pillow
+          python tools/updater_window.py icon.ico
+          pyinstaller --onefile --windowed --icon icon.ico --uac-admin --name NextFootMMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
+          ./dist/NextFootMMP-Updater.exe data/firmware.nexfoot --check || { cat updater-check.txt; exit 1; }
           cp dist/firmware.nexfoot dist/ram.json out/
           python - <<'PY'
           import datetime, hashlib, json, shutil, sys
