@@ -114,7 +114,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.again.outputs.page_url || steps.deploy.outputs.page_url }}
     concurrency: pages
     steps:
       - uses: actions/checkout@v4
@@ -133,4 +133,10 @@ jobs:
         with:
           path: site
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true # "Deployment failed, try again later" happens now and then
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
