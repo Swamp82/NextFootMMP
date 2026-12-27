@@ -356,6 +356,12 @@ static void mustang_view_paint(mustang_drawn_t *d, const mustang_view_t *v, uint
     if (all || d->dots != dots || d->red != red) {
         for (i = 0; i < 3; ++i) MV_FILL(282 + i * 11, 9, 6, 6, i < dots ? (red ? MV_RED : MV_WHITE) : MV_DARK);
     }
+    if (v->memory && (all || d->v.memory != v->memory)) { /* for testing: the pedal restarts if this runs out */
+        char text[8] = "MEM    ";
+        mv_digits(text + 4, (uint8_t)(v->memory - 1));
+        for (i = 4; i < 7; ++i) if (!text[i]) text[i] = ' ';
+        MV_TEXT(272, 18, text, 7, 1, MV_GRAY, MV_BLACK);
+    }
     if (link || was != is) {
         uint8_t a = was >= 99 ? 3 : was >= 9 ? 2 : 1, b = is >= 99 ? 3 : is >= 9 ? 2 : 1;
         mv_number(v, (uint8_t)(link || a != b || was >= MUSTANG_PRESETS || is >= MUSTANG_PRESETS));

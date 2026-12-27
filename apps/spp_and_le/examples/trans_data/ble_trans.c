@@ -2879,7 +2879,6 @@ static md400_preset_header_t md400_header_read_buf;
 static md400_preset_header_t md400_header_read_buf_b;
 static md400_preset_record_t md400_preset_record_buf;
 static md400_preset_record_t md400_preset_record_read_buf;
-static md400_preset_record_v10_t md400_preset_record_v10_read_buf;
 static md400_play_label_record_t md400_play_label_record_buf;
 static md400_play_label_record_t md400_play_label_read_buf;
 /* SysEx and custom template operations are synchronous under the one persist
@@ -2906,8 +2905,15 @@ static md400_pedal_names_t md400_pedal_names, md400_pedal_names_verify;
 static u8 md400_pedal_names_dirty;
 static md400_pedal_bank_header_t md400_pedal_bank_header;
 static md400_pedal_bank_header_t md400_pedal_bank_header_verify;
-static md400_preset_record_v7_t md400_preset_record_v7_read_buf;
-static md400_preset_record_v6_t md400_preset_record_v6_read_buf;
+/* Old record formats are tried one after another, so one buffer is enough. */
+static union {
+    md400_preset_record_v10_t v10;
+    md400_preset_record_v7_t v7;
+    md400_preset_record_v6_t v6;
+} md400_preset_record_old;
+#define md400_preset_record_v10_read_buf (md400_preset_record_old.v10)
+#define md400_preset_record_v7_read_buf  (md400_preset_record_old.v7)
+#define md400_preset_record_v6_read_buf  (md400_preset_record_old.v6)
 static u8 md400_control_ready;
 static u8 md400_store_active_slot;
 static u16 md400_header_seq_value;
@@ -7836,9 +7842,16 @@ static u8 md400_mustang_edit_key(u8 event)
 /* Called by the display every refresh; the switch LEDs follow the same state. */
 void md400_mustang_view_get(mustang_view_t *view)
 {
+    extern u32 pmalloc_get_unused_pages(void);
+    static u8 lowest = 255;
+    u32 pages = pmalloc_get_unused_pages();
     u8 leds;
 
     trans_mustang_view(view);
+    if (pages < lowest) {
+        lowest = (u8)pages;
+    }
+    view->memory = (u8)(lowest + 1);
     if (md400_mustang_tapping && ((view->link != MUSTANG_LINK_READY) ||
         ((u32)(sys_timer_get_ms() - md400_mustang_tap_ms) >= MD400_MUSTANG_TAP_SHOW_MS))) {
         md400_mustang_tap_set(0);

@@ -134,6 +134,7 @@ typedef struct {
     uint8_t muted;           /* the volume is down */
     uint8_t tuner_on;        /* the amp says its tuner is on */
     uint8_t names_rev;       /* changes when a name does */
+    uint8_t memory;          /* one more than the fewest free 128-byte pages since power-on; 0 hides it */
     const char (*names)[MUSTANG_NAME_LEN]; /* all presets, or 0 */
     char name[MUSTANG_NAME_LEN + 1];
 } mustang_view_t;

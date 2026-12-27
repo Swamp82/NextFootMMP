@@ -36,8 +36,9 @@ extern uint16_t usb_midi_rx_buf_wp;
 extern uint16_t usb_midi_tx_buf_rp;
 extern uint16_t usb_midi_tx_buf_wp;
 
-#define UART_MIDI_RX_BUFF_SIZE 256
-#define UART_MIDI_TX_BUFF_SIZE 256
+/* These ports are idle on the Mustang screens; the heap needs the memory more. */
+#define UART_MIDI_RX_BUFF_SIZE 64
+#define UART_MIDI_TX_BUFF_SIZE 128
 extern uint8_t uart_midi_rx_buf[UART_MIDI_RX_BUFF_SIZE];
 extern uint8_t uart_midi_tx_buf[UART_MIDI_TX_BUFF_SIZE];
 extern uint16_t uart_midi_rx_buf_rp;
@@ -46,8 +47,8 @@ extern uint16_t uart_midi_tx_buf_rp;
 extern uint16_t uart_midi_tx_buf_wp;
 
 #if CONFIG_MD400_USB1_HOST_MIDI_ENABLE
-#define USB1_MIDI_RX_BUFF_SIZE 256
-#define USB1_MIDI_TX_BUFF_SIZE 256
+#define USB1_MIDI_RX_BUFF_SIZE 128
+#define USB1_MIDI_TX_BUFF_SIZE 128
 extern uint8_t usb1_midi_rx_buf[USB1_MIDI_RX_BUFF_SIZE];
 extern uint8_t usb1_midi_tx_buf[USB1_MIDI_TX_BUFF_SIZE];
 extern uint16_t usb1_midi_rx_buf_rp;
