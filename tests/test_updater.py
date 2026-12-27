@@ -241,6 +241,16 @@ class Waiting(unittest.TestCase):
         self.assertIn(mmp_updater.NOT_FOUND_HELP, shown[0])
 
 
+class Links(unittest.TestCase):
+    def test_only_the_known_addresses_are_opened(self):
+        page = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count(f'href="{mmp_updater.DONATE}"'), 2)  # the same one as on the page
+        with mock.patch.object(mmp_updater.subprocess, "Popen") as run:
+            mmp_updater.open_page()
+            mmp_updater.open_page(mmp_updater.DONATE)
+        self.assertEqual([c.args[0][1] for c in run.call_args_list], [mmp_updater.PAGE, mmp_updater.DONATE])
+
+
 class Logo(unittest.TestCase):
     def test_logo_is_read_from_the_firmware_sources(self):
         import updater_window

@@ -24,6 +24,7 @@ from nexfoot_update import update  # noqa: E402
 CONNECT, CHECK, INSTALL, DONE = range(4)
 HELP_AFTER_S = 15
 PAGE = "https://swampguitargear.github.io/NextFootMMP/"
+DONATE = "https://paypal.me/dfesteves"
 CONNECT_HELP = """1.  Switch the pedal off, then connect it to this PC by USB.
 2.  Hold its power button for two seconds and let go.
 
@@ -58,9 +59,9 @@ def newer_version(version):
         return None
 
 
-def open_page():
+def open_page(url=PAGE):
     # Through the desktop, so the browser doesn't get this program's administrator rights.
-    subprocess.Popen(["explorer.exe", PAGE])
+    subprocess.Popen(["explorer.exe", url])
 
 
 def wait_for_pedal(ui):
@@ -162,7 +163,7 @@ def main():
             raise SystemExit(1)
         return
     from updater_window import Window
-    window = Window(lambda ui: work(ui, package))
+    window = Window(lambda ui: work(ui, package), donate=lambda: open_page(DONATE))
     window.run()
 
 

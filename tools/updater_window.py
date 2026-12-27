@@ -39,7 +39,7 @@ def logo_gray(size):
 
 
 class Window:
-    def __init__(self, work):
+    def __init__(self, work, donate):
         import tkinter as tk
         try:  # sharp text on scaled displays
             import ctypes
@@ -67,6 +67,12 @@ class Window:
         self.text(230, 26, "SWAMP GUITAR GEAR", 27, WHITE, bold=True)
         self.text(230, 72, "Firmware updater for the Nexfoot and Mustang Micro Plus", 11, GRAY)
         self.version = self.text(230, 94, "", 11, COLORS[0], bold=True)
+        edge = tk.Frame(root, bg=COLORS[0])  # far from INSTALL
+        edge.place(x=int((WIDTH - 158) * k), y=int(94 * k), width=int(130 * k), height=int(26 * k))
+        self.donate = tk.Button(edge, text="Donate with PayPal", font=self.font(9, True), fg=WHITE, bg=BLACK,
+                                activeforeground=BLACK, activebackground=COLORS[0], relief="flat", bd=0,
+                                cursor="hand2", command=donate)
+        self.donate.pack(fill="both", expand=True, padx=max(1, int(1.5 * k)), pady=max(1, int(1.5 * k)))
         self.bars = [c.create_rectangle(0, 0, 0, 0, width=0) for _ in range(BARS)]
         self.steps = []
         for i, name in enumerate(STEPS):

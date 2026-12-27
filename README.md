@@ -1,4 +1,8 @@
+<img src="site/logo.png" width="120" alt="Swamp Guitar Gear logo">
+
 # NextFootMMP
+
+By **Swamp Guitar Gear**.
 
 Unofficial firmware that lets a **LIVTRA Nexfoot** foot controller drive a
 **Fender Mustang Micro Plus** headphone amp over Bluetooth, with no phone or computer.
