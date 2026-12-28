@@ -20,6 +20,13 @@ p{margin:0 0 1rem;max-width:62ch}.dim{color:var(--dim)}
 a{color:var(--ink);text-underline-offset:.2em}
 a:focus-visible{outline:3px solid var(--amber);outline-offset:4px}
 section{border-top:1px solid var(--line);margin-top:clamp(3rem,7vw,5rem);padding-top:clamp(2rem,4vw,3rem)}
+.menu{position:sticky;top:0;z-index:5;background:#000;border-bottom:1px solid var(--line)}
+.menu nav{max-width:66rem;margin:0 auto;padding:0 clamp(1.1rem,4vw,2.5rem);display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:2rem}
+.menu div{display:flex;gap:clamp(1.1rem,3vw,1.8rem)}
+.menu a{padding:.85rem 0;color:var(--dim);text-decoration:none;font-size:.98rem;white-space:nowrap;border-bottom:3px solid transparent}
+.menu a:hover{color:#fff}
+.menu a[aria-current]{color:#fff;font-weight:700;border-color:var(--amber)}
+section[id]{scroll-margin-top:3.4rem}
 .brand{display:flex;align-items:center;gap:clamp(.9rem,2.4vw,1.5rem);margin-bottom:clamp(2.2rem,5vw,3.6rem)}
 .brand img{width:clamp(84px,13vw,132px);height:auto;flex:none}
 .brand p{margin:0;font-size:clamp(1.3rem,3.6vw,2.1rem);font-weight:700;letter-spacing:.01em;line-height:1.15;text-transform:uppercase}
@@ -50,10 +57,22 @@ details>:last-child{margin-bottom:1.25rem}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:.55rem 1rem .55rem 0;border-bottom:1px solid var(--line)}
 footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-size:.92rem}
-@media(max-width:46rem){.brand svg{display:none}.hero,.pair{grid-template-columns:1fr}.keys{grid-template-columns:1fr;gap:.1rem}.keys dd{margin-bottom:.8rem}}
+@media(max-width:46rem){.menu{position:static}.menu a{padding:.65rem 0}section[id]{scroll-margin-top:0}.brand svg{display:none}.hero,.pair{grid-template-columns:1fr}.keys{grid-template-columns:1fr;gap:.1rem}.keys dd{margin-bottom:.8rem}}
 </style>
 </head>
-<body>
+<body id="top">
+<div class="menu"><nav aria-label="Main menu">
+<div>
+<a href="#top" aria-current="page">Mustang Micro Plus</a>
+<a href="https://swampguitargear.github.io/NEXFOOT_8StepController/">8-Step Program</a>
+</div>
+<div>
+<a href="#manual">Manual</a>
+<a href="#install">Install</a>
+<a href="#connect">Connect</a>
+<a href="#donate-section">Donate</a>
+</div>
+</nav></div>
 <main>
 <header class="brand">
 <img src="logo.png" width="400" height="400" alt="Swamp Guitar Gear logo: a guitar pick with a tree of circuit traces">
@@ -77,7 +96,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 
 <div class="note"><p><strong>Works on a real pedal and amp.</strong> Confirmed on one Nexfoot and one Mustang Micro Plus in December 2026. This is unofficial firmware, so you install it at your own risk.</p></div>
 
-<section>
+<section id="manual">
 <h2>Manual</h2>
 <p class="dim">The switches are A, B, C and D from left to right. A small line above the tiles on the pedal's screen always says what the controls do there.</p>
 <div class="pair">
@@ -167,7 +186,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <p class="dim" style="margin-top:1.6rem">Your presets change only if you press SAVE while adjusting an effect, or choose SAVE when the pedal asks EXIT EDITING? That replaces the preset with everything you hear, including gain, volume, tone and delay time, and the pedal can't undo it. Otherwise nothing is saved. Favourites are kept in the pedal, by preset number. Choose the preset again and your effect, delay time and knob changes are gone. The EQ setting stays until you change it.</p>
 </section>
 
-<section>
+<section id="install">
 <h2>Install</h2>
 <figure class="screen"><img src="screen-updater.png" width="760" height="550" style="image-rendering:auto" alt="The updater window, with the Swamp Guitar Gear logo, asking to connect the pedal"></figure>
 <ol>
@@ -196,7 +215,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 <details><summary>Why can't this page update the pedal itself?</summary><p>In update mode the pedal appears as a USB drive, and browsers don't let web pages control those.</p></details>
 </section>
 
-<section>
+<section id="connect">
 <h2>Connect to the amp</h2>
 <div class="pair">
 <ol>
@@ -229,7 +248,7 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-top:1.5rem;font-
 </div>
 </section>
 
-<section class="give">
+<section class="give" id="donate-section">
 <h2>Enjoying it?</h2>
 <p>This firmware is free. If it's useful to you, a donation helps pay for the tools I use to build it.</p>
 <a class="btn ghost" id="donate" href="https://paypal.me/dfesteves" target="_blank" rel="noopener noreferrer">Donate with PayPal</a>
