@@ -13,7 +13,7 @@
 #include "md400_version.h"
 
 #define MV_SITE_1 "swampguitargear.github.io" /* the update page, on two lines */
-#define MV_SITE_2 "/NextFootMMP"
+#define MV_SITE_2 "/NEXFOOT_MMP"
 #define MV_ABOUT  MUSTANG_LAYOUT_ABOUT
 #define MV_BLACK  0x0000
 #define MV_WHITE  0xffff
@@ -509,7 +509,7 @@ static const char *mv_hint(const mustang_view_t *v)
 static void mv_about(void)
 {
     MV_FILL(0, 0, 320, 176, MV_BLACK);
-    mv_center(0, 320, 8, "NextFootMMP", 3, MV_WHITE, MV_BLACK);
+    mv_center(0, 320, 8, "NEXFOOT MMP", 3, MV_WHITE, MV_BLACK);
     mv_center(0, 320, 36, MUSTANG_VERSION, 2, mv_colors[0], MV_BLACK);
     mv_center(0, 320, 58, "BY SWAMP GUITAR GEAR", 2, MV_WHITE, MV_BLACK);
     mv_center(0, 320, 82, "BASED ON THE LIVTRA OPEN SOURCE FIRMWARE", 1, MV_HINT_INK, MV_BLACK);

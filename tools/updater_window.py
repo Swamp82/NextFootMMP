@@ -52,7 +52,7 @@ class Window:
         self.calls, self.answer = queue.Queue(), queue.Queue()
         self.number, self.failure = "", ""
         self.busy, self.done, self.tick, self.stage = False, None, 0, 0
-        root.title("NextFootMMP updater - Swamp Guitar Gear")
+        root.title("NEXFOOT MMP updater - Swamp Guitar Gear")
         root.configure(bg=BLACK)
         root.resizable(False, False)
         width, height = int(WIDTH * k), int(HEIGHT * k)

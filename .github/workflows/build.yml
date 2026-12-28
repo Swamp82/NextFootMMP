@@ -85,8 +85,8 @@ jobs:
           cp apps/spp_and_le/examples/trans_data/md400_mustang_logo.h data/
           pip install --quiet pyinstaller==6.* pillow
           python tools/updater_window.py icon.ico
-          pyinstaller --onefile --windowed --icon icon.ico --uac-admin --name NextFootMMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
-          ./dist/NextFootMMP-Updater.exe data/firmware.nexfoot --check || { cat updater-check.txt; exit 1; }
+          pyinstaller --onefile --windowed --icon icon.ico --uac-admin --name NEXFOOT_MMP-Updater --paths tools --hidden-import nexfoot_scsi_windows --add-data "data;data" tools/mmp_updater.py
+          ./dist/NEXFOOT_MMP-Updater.exe data/firmware.nexfoot --check || { cat updater-check.txt; exit 1; }
           cp dist/firmware.nexfoot dist/ram.json out/
           python - <<'PY'
           import datetime, hashlib, json, shutil, sys
@@ -94,8 +94,8 @@ jobs:
           from pathlib import Path
           from nexfoot_package import load_package
           manifest, _ = load_package(Path("out/firmware.nexfoot"))
-          updater = f"NextFootMMP-Updater-{manifest['version']}.exe"
-          shutil.copy("dist/NextFootMMP-Updater.exe", Path("out", updater))
+          updater = f"NEXFOOT_MMP-Updater-{manifest['version']}.exe"
+          shutil.copy("dist/NEXFOOT_MMP-Updater.exe", Path("out", updater))
           sha = lambda n: hashlib.sha256(Path("out", n).read_bytes()).hexdigest()
           Path("out/latest.json").write_text(json.dumps({
               "version": manifest["version"], "date": datetime.date.today().isoformat(),
@@ -128,7 +128,7 @@ jobs:
         run: |
           name=$(python3 -c 'import json; print(json.load(open("site/firmware/latest.json"))["updater"])')
           test -s "site/firmware/$name"
-          sed -i "s|firmware/NextFootMMP-Updater\.exe|firmware/$name|" site/index.html
+          sed -i "s|firmware/NEXFOOT_MMP-Updater\.exe|firmware/$name|" site/index.html
           grep -q "firmware/$name" site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

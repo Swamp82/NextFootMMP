@@ -26,9 +26,9 @@ from nexfoot_update import update  # noqa: E402
 
 CONNECT, CHECK, INSTALL, DONE = range(4)
 HELP_AFTER_S = 15
-PAGE = "https://swampguitargear.github.io/NextFootMMP/"
+PAGE = "https://swampguitargear.github.io/NEXFOOT_MMP/"
 DONATE = "https://paypal.me/dfesteves"
-REPORT = "https://github.com/Swampguitargear/NextFootMMP/issues/new"
+REPORT = "https://github.com/Swampguitargear/NEXFOOT_MMP/issues/new"
 CONNECT_HELP = """1.  Switch the pedal off, then connect it to this PC by USB.
 2.  Hold its power button for two seconds and let go.
 
@@ -66,7 +66,7 @@ def newer_version(version):
 def open_page(url=PAGE):
     # Through the desktop, so the browser doesn't get this program's administrator rights.
     if len(url) > 250:  # Explorer cuts addresses at 259 characters, but not those in a shortcut
-        shortcut = Path(tempfile.gettempdir()) / "NextFootMMP report.url"
+        shortcut = Path(tempfile.gettempdir()) / "NEXFOOT MMP report.url"
         shortcut.write_text(f"[InternetShortcut]\nURL={url}\n", encoding="ascii")
         url = shortcut
     subprocess.Popen(f'explorer.exe "{url}"')

@@ -267,7 +267,7 @@ class Links(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(mmp_updater.subprocess, "Popen") as run, \
                 mock.patch.object(mmp_updater.tempfile, "gettempdir", return_value=folder):
             mmp_updater.open_page(url)
-            shortcut = Path(folder) / "NextFootMMP report.url"
+            shortcut = Path(folder) / "NEXFOOT MMP report.url"
             self.assertEqual(run.call_args.args[0], f'explorer.exe "{shortcut}"')
             self.assertEqual(shortcut.read_text().splitlines(), ["[InternetShortcut]", "URL=" + url])
 
